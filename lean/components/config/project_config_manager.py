@@ -97,7 +97,7 @@ class ProjectConfigManager:
     def get_local_id(self, project_directory: Path) -> int:
         """Returns the local id of a project.
 
-        Every Lean CLI project has a unique local id, regardless of whether the project is synchronized with the cloud.
+        Every Lean CLI project has a unique local id.
 
         :param project_directory: the path to the project to retrieve the local id of
         :return: the local id of the given project
@@ -113,49 +113,11 @@ class ProjectConfigManager:
 
         return project_id
 
-    def get_project_id_from_project_config(self, project_directory: Path) -> int:
-        """
-        Resolves the project ID from the configuration.
-
-        Args:
-            project_directory (Path): The directory of the project. If None,
-                                      it indicates the directory is unavailable.
-
-        Returns:
-            int: Returns the 'cloud-id' if available and the project it refers to still exists in the cloud.
-                 Otherwise returns the negative of 'local-id'.
-                 If neither is found nor if project_directory is None, returns -1.
-        """
+    def get_project_id_from_project_config(self, project_directory: Optional[Path]) -> int:
+        """Local jobs use negative project IDs, even for previously synchronized projects."""
         if project_directory is None:
             return -1
-
-        project_config = self.get_project_config(project_directory)
-
-        cloud_id = project_config.get("cloud-id")
-        if cloud_id is not None and self._cloud_project_exists(cloud_id):
-            return cloud_id
-
-        return -abs(int(project_config.get("local-id", 1)))
-
-    def _cloud_project_exists(self, cloud_id: int) -> bool:
-        """Returns whether a project still exists in the cloud.
-
-        A 'cloud-id' left behind by a project that no longer exists in the cloud identifies nothing,
-        and neither does one this user cannot reach, so it cannot be used as the id of the project that runs.
-
-        :param cloud_id: the cloud id to look up
-        :return: True if the cloud project exists, False if it does not or if it could not be looked up
-        """
-        from lean.container import container
-
-        try:
-            organization_id = container.organization_manager.try_get_working_organization_id()
-            container.api_client.projects.get(cloud_id, organization_id)
-            return True
-        except Exception as e:
-            container.logger.debug(f"ProjectConfigManager._cloud_project_exists(): cloud project {cloud_id} "
-                                   f"is unavailable, falling back to the local id: {e}")
-            return False
+        return -abs(int(self.get_local_id(project_directory)))
 
     def get_latest_live_directory(self, project_directory: Path) -> Path:
         """Returns the path of the latest live directory.

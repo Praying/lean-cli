@@ -54,12 +54,6 @@ jobs:
       - name: Run normal tests
         run: python -m pytest -s -rs
 
-      - name: Run API tests
-        run: python -m pytest -s tests/components/api/test_clients.py
-        env:
-          QC_USER_ID: ${{ secrets.QC_USER_ID }}
-          QC_API_TOKEN: ${{ secrets.QC_API_TOKEN }}
-
       # CLI tests call the CLI itself, which requires Docker, so we can only run it on Linux because:
       # - GitHub Actions doesn't support Docker on macOS:
       #   https://github.community/t/is-it-possible-to-install-and-configure-docker-on-macos-runner/16981/7
@@ -72,6 +66,4 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android && python -m pytest -s tests/test_cli.py
         if: runner.os == 'Linux'
         env:
-          QC_USER_ID: ${{ secrets.QC_USER_ID }}
-          QC_API_TOKEN: ${{ secrets.QC_API_TOKEN }}
-          QC_ORGANIZATION_ID: ${{ secrets.QC_ORGANIZATION_ID }}
+          LEAN_DOCKER_TESTS: "1"

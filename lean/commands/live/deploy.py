@@ -12,22 +12,21 @@
 # limitations under the License.
 
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 from click import option, argument
 from lean.click import LeanCommand, PathParameter, CaseInsensitiveChoice
 from lean.components.util.name_rename import rename_internal_config_to_user_friendly_format
 from lean.constants import DEFAULT_ENGINE_IMAGE, OUTPUT_DIRECTORY_NAME_FORMAT
 from lean.container import container
 from lean.models.cli import (cli_brokerages, cli_data_queue_handlers, cli_data_downloaders,
-                             cli_addon_modules, cli_history_provider)
+                             cli_history_provider)
 from lean.models.errors import MoreInfoError
 from lean.models.click_options import options_from_json, get_configs_for_options
 from lean.models.json_module import LiveInitialStateInput, JsonModule
 from lean.commands.live.live import live
 from lean.components.util.live_utils import get_last_portfolio_cash_holdings, configure_initial_cash_balance, configure_initial_holdings,\
                                             _configure_initial_cash_interactively, _configure_initial_holdings_interactively
-from lean.components.util.json_modules_handler import build_and_configure_modules, \
-    non_interactive_config_build_for_name, interactive_config_build, config_build_for_name
+from lean.components.util.json_modules_handler import non_interactive_config_build_for_name, interactive_config_build, config_build_for_name
 
 _environment_skeleton = {
     "live-mode": True,
@@ -98,10 +97,6 @@ def _get_history_provider_name(data_provider_live_names: [str]) -> [str]:
               default=False,
               help="Pull the LEAN engine image before starting live trading")
 @option("--show-secrets", is_flag=True, show_default=True, default=False, help="Show secrets as they are input")
-@option("--addon-module",
-              type=str,
-              multiple=True,
-              hidden=True)
 @option("--extra-config",
               type=(str, str),
               multiple=True,
@@ -115,10 +110,6 @@ def _get_history_provider_name(data_provider_live_names: [str]) -> [str]:
               is_flag=True,
               default=False,
               help="Use the local LEAN engine image instead of pulling the latest version")
-@option("--no-browser",
-        is_flag=True,
-        default=False,
-        help="Display OAuth URL without opening the browser")
 def deploy(project: Path,
            environment: Optional[str],
            output: Optional[Path],
@@ -133,11 +124,9 @@ def deploy(project: Path,
            live_holdings: Optional[str],
            update: bool,
            show_secrets: bool,
-           addon_module: Optional[List[str]],
            extra_config: Optional[Tuple[str, str]],
            extra_docker_config: Optional[str],
            no_update: bool,
-           no_browser: bool,
            **kwargs) -> None:
     """Start live trading a project locally using Docker.
 
@@ -155,6 +144,7 @@ def deploy(project: Path,
     The Lean config is used as fallback when a brokerage/live data provider-specific option hasn't been passed in.
     If a required option is not given and cannot be found in the Lean config the command aborts.
 
+    Brokerage and feed plugins must already be installed in the image.
     By default the official LEAN engine image is used.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
@@ -188,7 +178,9 @@ def deploy(project: Path,
 
         if environment_name in lean_config["environments"]:
             lean_environment = lean_config["environments"][environment_name]
-            for key in ["live-mode-brokerage", "data-queue-handler", "history-provider"]:
+            # LEAN's built-in live-paper environment omits the history provider.
+            lean_environment.setdefault("history-provider", _environment_skeleton["history-provider"].copy())
+            for key in ["live-mode-brokerage", "data-queue-handler"]:
                 if key not in lean_environment:
                     raise MoreInfoError(f"The '{environment_name}' environment does not specify a {rename_internal_config_to_user_friendly_format(key)}",
                                         "https://www.lean.io/docs/v2/lean-cli/live-trading/algorithm-control")
@@ -212,22 +204,22 @@ def deploy(project: Path,
     if brokerage:
         # user provided brokerage, check all arguments were provided
         brokerage_instance = non_interactive_config_build_for_name(lean_config, brokerage, cli_brokerages, kwargs,
-                                                                   logger, environment_name, no_browser=no_browser)
+                                                                   logger, environment_name)
     else:
         # let the user choose the brokerage
         brokerage_instance = interactive_config_build(lean_config, cli_brokerages, logger, kwargs, show_secrets,
                                                       "Select a brokerage", multiple=False,
-                                                      environment_name=environment_name, no_browser=no_browser)
+                                                      environment_name=environment_name)
 
     if data_provider_live and len(data_provider_live) > 0:
         for data_feed_name in data_provider_live:
             data_feed = non_interactive_config_build_for_name(lean_config, data_feed_name, cli_data_queue_handlers,
-                                                              kwargs, logger, environment_name, no_browser=no_browser)
+                                                              kwargs, logger, environment_name)
             data_provider_live_instances.append(data_feed)
     else:
         data_provider_live_instances = interactive_config_build(lean_config, cli_data_queue_handlers, logger, kwargs,
                                                                 show_secrets, "Select a live data feed", multiple=True,
-                                                                environment_name=environment_name, no_browser=no_browser)
+                                                                environment_name=environment_name)
 
     # based on the live data providers we set up the history providers
     data_provider_live = [provider.get_name() for provider in data_provider_live_instances]
@@ -235,24 +227,21 @@ def deploy(project: Path,
         data_provider_historical = "Local"
     data_downloader_instances = non_interactive_config_build_for_name(lean_config, data_provider_historical,
                                                                       cli_data_downloaders, kwargs, logger,
-                                                                      environment_name, no_browser=no_browser)
+                                                                      environment_name)
     if history_providers is None or len(history_providers) == 0:
         history_providers = _get_history_provider_name(data_provider_live)
     for history_provider in history_providers:
-        if history_provider in ["BrokerageHistoryProvider", "SubscriptionDataReaderHistoryProvider"]:
+        if history_provider.rsplit(".", 1)[-1] in ["BrokerageHistoryProvider", "SubscriptionDataReaderHistoryProvider"]:
             continue
         history_providers_instances.append(config_build_for_name(lean_config, history_provider, cli_history_provider,
                                                                  kwargs, logger, interactive=True,
                                                                  environment_name=environment_name))
 
-    engine_image, container_module_version, project_config = container.manage_docker_image(image, update, no_update,
-                                                                                           algorithm_file.parent)
+    engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
 
-    organization_id = container.organization_manager.try_get_working_organization_id()
     paths_to_mount = {}
     for module in (data_provider_live_instances + [data_downloader_instances, brokerage_instance]
                    + history_providers_instances):
-        module.ensure_module_installed(organization_id, container_module_version)
         paths_to_mount.update(module.get_paths_to_mount())
 
     if not lean_config["environments"][environment_name]["live-mode"]:
@@ -263,11 +252,8 @@ def deploy(project: Path,
         lean_config["python-venv"] = f'{"/" if python_venv[0] != "/" else ""}{python_venv}'
 
     cash_balance_option, holdings_option, last_cash, last_holdings = get_last_portfolio_cash_holdings(
-        container.api_client, brokerage_instance, project_config.get("cloud-id", None), project)
+        brokerage_instance, algorithm_file.parent)
 
-    # We cannot create the output directory before calling get_last_portfolio_holdings, since then the most recently
-    # deployment would be always the local one (it has the current time in its name), and we would never be able to
-    # use the cash and holdings from a cloud deployment (see live_utils._get_last_portfolio() method)
     if not output.exists():
         output.mkdir(parents=True)
 
@@ -310,10 +296,6 @@ def deploy(project: Path,
 
     output_config_manager = container.output_config_manager
     lean_config["algorithm-id"] = f"L-{output_config_manager.get_live_deployment_id(output, given_algorithm_id)}"
-
-    # Configure addon modules
-    build_and_configure_modules(addon_module, cli_addon_modules, organization_id, lean_config,
-                                kwargs, logger, environment_name, container_module_version)
 
     if container.platform_manager.is_host_arm():
         if "InteractiveBrokersBrokerage" in lean_config["environments"][environment_name]["live-mode-brokerage"] \

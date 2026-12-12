@@ -34,7 +34,6 @@ from lean.components.util.xml_manager import XMLManager
 from lean.constants import DEFAULT_ENGINE_IMAGE, LEAN_ROOT_PATH, DEFAULT_DATA_DIRECTORY_NAME, DEFAULT_LEAN_DOTNET_FRAMEWORK
 from lean.models.utils import DebuggingMethod
 from lean.models.docker import DockerImage
-from lean.models.modules import NuGetPackage
 from tests.test_helpers import create_fake_lean_cli_directory, run_bash_recording_calls
 
 ENGINE_IMAGE = DockerImage.parse(DEFAULT_ENGINE_IMAGE)
@@ -56,21 +55,15 @@ def create_lean_runner(docker_manager: mock.Mock) -> LeanRunner:
     logger.debug_logging_enabled = False
 
     cli_config_manager = mock.Mock()
-    cli_config_manager.user_id.get_value.return_value = "123"
-    cli_config_manager.api_token.get_value.return_value = "456"
 
     project_config_manager = ProjectConfigManager(XMLManager())
 
     cache_storage = Storage(str(Path("~/.lean/cache").expanduser()))
     lean_config_manager = LeanConfigManager(logger,
-                                            cli_config_manager,
                                             project_config_manager,
-                                            mock.Mock(),
                                             cache_storage)
     output_config_manager = OutputConfigManager(lean_config_manager)
 
-    module_manager = mock.Mock()
-    module_manager.get_installed_packages.return_value = [NuGetPackage(name="QuantConnect.Brokerages", version="1.0.0")]
 
     xml_manager = XMLManager()
     platform_manager = PlatformManager()
@@ -89,10 +82,25 @@ def create_lean_runner(docker_manager: mock.Mock) -> LeanRunner:
                       lean_config_manager,
                       output_config_manager,
                       docker_manager,
-                      module_manager,
                       project_manager,
                       TempManager(logger),
                       xml_manager)
+
+
+def test_iqconnect_is_only_started_for_an_active_iqfeed_provider() -> None:
+    runner = create_lean_runner(mock.Mock())
+    config = {
+        "data-provider": "QuantConnect.Lean.Engine.DataFeeds.DownloaderDataProvider",
+        "data-downloader": "QuantConnect.Lean.DataSource.IQFeed.IQFeedDataDownloader",
+        "environment": "backtesting",
+        "environments": {"backtesting": {"data-provider": "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"}}
+    }
+    with mock.patch.object(runner, "_ensure_iqconnect_running") as start:
+        runner._handle_data_providers(config, Path("data"))
+        start.assert_not_called()
+        config.pop("environment")
+        runner._handle_data_providers(config, Path("data"))
+        start.assert_called_once()
 
 
 def test_handle_data_providers_keeps_zip_providers_for_futures_only_data() -> None:

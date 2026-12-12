@@ -117,7 +117,7 @@ def _compile() -> Dict[str, Any]:
         project_config.get("engine-image", None))
 
     lean_runner.mount_project_and_library_directories(project_dir, run_options)
-    lean_runner.setup_language_specific_run_options(run_options, project_dir, algorithm_file, False, False, engine_image)
+    lean_runner.setup_language_specific_run_options(run_options, project_dir, algorithm_file, False, engine_image)
 
     message["result"] = docker_manager.run_image(engine_image, **run_options)
     temp_manager.delete_temporary_directories_when_done = False

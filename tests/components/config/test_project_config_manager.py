@@ -15,13 +15,10 @@ import json
 import os
 import stat
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
 from lean.components.config.project_config_manager import ProjectConfigManager
-from lean.models.errors import RequestFailedError
-from tests.conftest import initialize_container
 from lean.components.util.xml_manager import XMLManager
 from lean.models.utils import CSharpLibrary
 from tests.test_helpers import create_fake_lean_cli_directory
@@ -138,22 +135,8 @@ def test_get_project_id_from_project_config_returns_negative_local_id() -> None:
     assert project_config_manager.get_project_id_from_project_config(project_directory) == -local_id
 
 
-def test_get_project_id_from_project_config_returns_cloud_id_when_the_cloud_project_exists() -> None:
+def test_get_project_id_from_project_config_ignores_legacy_cloud_id() -> None:
     create_fake_lean_cli_directory()
-    initialize_container()
-
-    project_config_manager = ProjectConfigManager(XMLManager())
-    project_directory = Path.cwd() / "Python Project"
-    project_config_manager.get_project_config(project_directory).set("cloud-id", 1234)
-
-    assert project_config_manager.get_project_id_from_project_config(project_directory) == 1234
-
-
-def test_get_project_id_from_project_config_falls_back_to_local_id_when_the_cloud_project_is_gone() -> None:
-    """A cloud-id left behind by a project deleted in the cloud identifies nothing."""
-    create_fake_lean_cli_directory()
-    container = initialize_container()
-    container.api_client.projects.get.side_effect = RequestFailedError(mock.MagicMock())
 
     project_config_manager = ProjectConfigManager(XMLManager())
     project_directory = Path.cwd() / "Python Project"

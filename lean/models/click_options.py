@@ -16,14 +16,11 @@ from typing import List, Dict
 from click import option
 from lean.click import PathParameter, CaseInsensitiveChoice
 from lean.models.cli import cli_brokerages, cli_data_downloaders, cli_data_queue_handlers
-from lean.models.cloud import cloud_brokerages, cloud_data_queue_handlers
 from lean.models.configuration import Configuration, InfoConfiguration, InternalInputUserInput
 
 
 def get_configs_for_options(env: str) -> List[Configuration]:
-    if env == "live-cloud":
-        brokerage = cloud_brokerages + cloud_data_queue_handlers
-    elif env == "live-cli":
+    if env == "live-cli":
         brokerage = cli_brokerages + cli_data_queue_handlers + cli_data_downloaders
     elif env == "backtest":
         brokerage = cli_data_downloaders
@@ -32,7 +29,7 @@ def get_configs_for_options(env: str) -> List[Configuration]:
     elif env == "download":
         brokerage = cli_data_downloaders
     else:
-        raise ValueError("Acceptable values for 'env' are: 'live-cloud', 'live-cli', 'backtest', 'research'")
+        raise ValueError("Acceptable values for 'env' are: 'live-cli', 'backtest', 'research', 'download'")
 
     run_options: Dict[str, Configuration] = {}
     config_with_module_id: Dict[str, str] = {}

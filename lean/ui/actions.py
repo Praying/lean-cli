@@ -13,7 +13,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional
 
 from lean.constants import UI_COMMAND_ENV_VAR
 from lean.ui.projects import UIProject
@@ -27,55 +27,19 @@ class ProjectAction:
     key: str
     label: str
     build_args: Optional[Callable[[UIProject], List[str]]] = None
-    needs_local: bool = False
-    needs_cloud_project: bool = False
-    needs_login: bool = False
-    refreshes_projects: bool = False
     opens_results: bool = False
-    live: Optional[str] = None
-    """'local' or 'cloud' for backtests, which open their results right away instead of asking to confirm."""
 
-    def unavailable_reason(self, project: UIProject, logged_in: bool) -> Optional[str]:
+    def unavailable_reason(self, project: UIProject) -> Optional[str]:
         """Returns why the action cannot run on the project, or None if it can."""
-        if self.opens_results:
-            if list_local_backtests(project.path) or (project.is_cloud and logged_in):
-                return None
-            return "run `lean login` first" if project.is_cloud else "no backtests yet"
-        if self.needs_local and not project.is_local:
-            return "pull it first"
-        if self.needs_login and not logged_in:
-            return "run `lean login` first"
-        if self.needs_cloud_project and not project.is_cloud:
-            return "push it first"
+        if self.opens_results and not list_local_backtests(project.path):
+            return "no backtests yet"
         return None
 
 
-def _cloud_name(project: UIProject) -> str:
-    """Cloud commands accept the project id, which avoids local and cloud names differing."""
-    return str(project.cloud_id) if project.is_cloud else project.name
-
-
 ACTIONS = [
-    ProjectAction("b", "Backtest locally", lambda p: ["backtest", p.name], needs_local=True, live="local"),
-    ProjectAction("c", "Backtest in the cloud",
-                  lambda p: ["cloud", "backtest", p.name, "--push"] if p.is_local
-                  else ["cloud", "backtest", _cloud_name(p)],
-                  needs_login=True, refreshes_projects=True, live="cloud"),
+    ProjectAction("b", "Backtest locally", lambda p: ["backtest", p.name]),
     ProjectAction("v", "View backtest results", opens_results=True),
-    ProjectAction("p", "Push to the cloud", lambda p: ["cloud", "push", "--project", p.name],
-                  needs_local=True, needs_login=True, refreshes_projects=True),
-    ProjectAction("u", "Pull from the cloud", lambda p: ["cloud", "pull", "--project", _cloud_name(p)],
-                  needs_cloud_project=True, needs_login=True, refreshes_projects=True),
-    ProjectAction("s", "Cloud live status", lambda p: ["cloud", "status", _cloud_name(p)],
-                  needs_cloud_project=True, needs_login=True),
 ]
-
-
-def parse_cloud_backtest_url(line: str) -> Optional[Tuple[int, str]]:
-    """Returns the project and backtest ids from the backtest url `lean cloud backtest` prints, if the line has it."""
-    from re import search
-    match = search(r"quantconnect\.com/project/(\d+)/([0-9a-f]{32})", line)
-    return (int(match.group(1)), match.group(2)) if match is not None else None
 
 
 def format_command(args: List[str]) -> str:

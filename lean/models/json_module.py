@@ -17,12 +17,10 @@ from typing import Any, Dict, List, Type
 from click import get_current_context
 from click.core import ParameterSource
 
-from lean.components.util.auth0_helper import get_authorization
 from lean.components.util.logger import Logger
-from lean.constants import MODULE_TYPE, MODULE_PLATFORM, MODULE_CLI_PLATFORM
-from lean.container import container
+from lean.constants import MODULE_TYPE, MODULE_PLATFORM
 from lean.models.configuration import BrokerageEnvConfiguration, Configuration, InternalInputUserInput, \
-    PathParameterUserInput, AuthConfiguration, ChoiceUserInput
+    PathParameterUserInput, ChoiceUserInput
 from copy import copy
 from abc import ABC
 
@@ -35,17 +33,13 @@ class JsonModule(ABC):
     def __init__(self, json_module_data: Dict[str, Any], module_type: str, platform: str) -> None:
         self._module_type: str = module_type
         self._platform: str = platform
-        self._product_id: int = json_module_data["product-id"] if "product-id" in json_module_data else 0
         self._id: str = json_module_data["id"]
         self._display_name: str = json_module_data["display-id"]
         self._specifications_url: str = json_module_data["specifications"] if "specifications" in json_module_data else None
-        self._installs: bool = json_module_data["installs"] if ("installs" in json_module_data
-                                                                and platform == MODULE_CLI_PLATFORM) else False
         self._lean_configs: List[Configuration] = []
         for config in json_module_data["configurations"]:
             self._lean_configs.append(Configuration.factory(config))
         self._lean_configs = self.sort_configs()
-        self._is_module_installed: bool = False
         self._initial_cash_balance: LiveInitialStateInput = LiveInitialStateInput(
             json_module_data["live-cash-balance-state"]) \
             if "live-cash-balance-state" in json_module_data \
@@ -53,7 +47,6 @@ class JsonModule(ABC):
         self._initial_holdings: LiveInitialStateInput = LiveInitialStateInput(json_module_data["live-holdings-state"]) \
             if "live-holdings-state" in json_module_data \
             else False
-        self._minimum_seat = json_module_data["minimum-seat"] if "minimum-seat" in json_module_data else None
 
     def get_id(self):
         return self._id
@@ -109,8 +102,10 @@ class JsonModule(ABC):
             value = self._lean_configs[i]._value
             if isinstance(value, str):
                 value = value.lower()
-            if isinstance(value, list):
+            elif isinstance(value, list):
                 value = [x.lower() for x in value]
+            else:
+                continue
 
             if searched_value in value:
                 return True
@@ -141,18 +136,14 @@ class JsonModule(ABC):
         for configuration in self._lean_configs:
             if not self._check_if_config_passes_filters(configuration, all_for_platform_type=False):
                 continue
-            if isinstance(configuration, AuthConfiguration) and isinstance(configuration._value, dict):
-                for key, value in configuration._value.items():
-                    settings[key] = str(value)
-            else:
-                # Replace escaped newline characters and backslashes in the configuration value.
-                # When reading the JSON configuration through Python, newline characters ('\n') and backslashes ('\')
-                # may be escaped, causing issues in scenarios where these characters are expected to be interpreted
-                # literally (e.g., file paths, multi-line strings). This replace operation ensures that:
-                # 1. Escaped newline characters ('\\n') are correctly interpreted as actual newlines ('\n').
-                # 2. Backslashes ('\\') in file paths are converted to forward slashes ('/'), making paths
-                #    more consistent across different operating systems.
-                settings[configuration._id] = str(configuration._value).replace("\\n", "\n").replace("\\", "/")
+            # Replace escaped newline characters and backslashes in the configuration value.
+            # When reading the JSON configuration through Python, newline characters ('\n') and backslashes ('\')
+            # may be escaped, causing issues in scenarios where these characters are expected to be interpreted
+            # literally (e.g., file paths, multi-line strings). This replace operation ensures that:
+            # 1. Escaped newline characters ('\\n') are correctly interpreted as actual newlines ('\n').
+            # 2. Backslashes ('\\') in file paths are converted to forward slashes ('/'), making paths
+            #    more consistent across different operating systems.
+            settings[configuration._id] = str(configuration._value).replace("\\n", "\n").replace("\\", "/")
 
         return settings
 
@@ -174,55 +165,6 @@ class JsonModule(ABC):
         :param variable_key: string that uses underscore as separator as per python convention.
         """
         return variable_key.replace('_', '-')
-
-    def get_user_name(self, lean_config: Dict[str, Any], configuration, user_provided_options: Dict[str, Any],
-                      require_user_name: bool, interactive: bool) -> str:
-        """Retrieve the user name, prompting the user if required and not already set.
-
-        :param lean_config: The Lean config dict to read defaults from.
-        :param configuration: The AuthConfiguration instance.
-        :param user_provided_options: Options passed as command-line arguments.
-        :param require_user_name: Flag to determine if prompting is necessary.
-        :param interactive: ask user input parameter manually (interactively)
-        :return: The user name, or None if not required.
-        """
-        if not require_user_name:
-            return None
-        from click import prompt
-        user_name_key = configuration._id.replace("-oauth-token", "") + "-user-name"
-        user_name_variable = self.convert_lean_key_to_variable(user_name_key)
-        if user_name_variable in user_provided_options and user_provided_options[user_name_variable]:
-            return user_provided_options[user_name_variable]
-        if lean_config and lean_config.get(user_name_key):
-            return lean_config[user_name_key]
-        if not interactive:
-            raise RuntimeError(f"You are missing the following option {user_name_key}")
-        user_name = prompt("Please enter your Login ID to proceed with Auth0 authentication",
-                           show_default=False)
-        if lean_config is not None:
-            lean_config[user_name_key] = user_name
-        return user_name
-
-    def requires_auth(self) -> bool:
-        """Returns whether this module uses OAuth (Auth0) authentication.
-
-        :return: True if any of the module's configurations is an AuthConfiguration
-        """
-        return any(isinstance(config, AuthConfiguration) for config in self._lean_configs)
-
-    def get_project_id(self, default_project_id: int, require_project_id: bool) -> int:
-        """Retrieve the project ID, prompting the user if required and default is invalid.
-
-        :param default_project_id: The default project ID to use.
-        :param require_project_id: Flag to determine if prompting is necessary.
-        :return: A valid project ID.
-        """
-        from click import prompt
-        project_id: int = default_project_id
-        if require_project_id and project_id <= 0:
-            project_id = prompt("Please enter any cloud project ID to proceed with Auth0 authentication",
-                                -1, show_default=False)
-        return project_id
 
     def _ask_user_for_input(self, configuration: Configuration, logger: Logger, hide_input: bool):
         """Prompts the user for the value of a configuration and saves it in the Lean config.
@@ -269,8 +211,7 @@ class JsonModule(ABC):
                      interactive: bool,
                      properties: Dict[str, Any] = {},
                      hide_input: bool = False,
-                     environment_name: str = None,
-                     no_browser: bool = False) -> 'JsonModule':
+                     environment_name: str = None) -> 'JsonModule':
         """Builds a new instance of this class, prompting the user for input when necessary.
 
         :param lean_config: the Lean configuration dict to read defaults from
@@ -279,7 +220,6 @@ class JsonModule(ABC):
         :param properties: the properties that passed as options
         :param hide_input: whether to hide secrets inputs
         :param environment_name: the target environment name
-        :param no_browser: whether to disable opening the browser
         :return: self
         """
         logger.debug(f'Configuring {self._display_name}')
@@ -307,39 +247,6 @@ class JsonModule(ABC):
                 continue
             if isinstance(configuration, ChoiceUserInput) and len(configuration._choices) == 0:
                 logger.debug(f"skipping configuration '{configuration._id}': no choices available.")
-                continue
-            elif isinstance(configuration, AuthConfiguration):
-                lean_config["project-id"] = self.get_project_id(lean_config["project-id"],
-                                                                configuration.require_project_id)
-                logger.debug(f'project_id: {lean_config["project-id"]}')
-                user_name = self.get_user_name(lean_config, configuration, user_provided_options,
-                                               configuration.require_user_name, interactive)
-                logger.debug(f'user_name: {user_name}')
-                auth_authorizations = get_authorization(container.api_client.auth0, self._display_name.lower(),
-                                                        logger, lean_config["project-id"], no_browser=no_browser,
-                                                        user_name=user_name)
-                logger.debug(f'auth: {auth_authorizations}')
-                configuration._value = auth_authorizations.get_authorization_config_without_account()
-                for inner_config in self._lean_configs:
-                    if any(condition._dependent_config_id == configuration._id for condition in
-                           inner_config._filter._conditions):
-                        api_account_ids = auth_authorizations.get_account_ids()
-                        config_dash = inner_config._id.replace('-', '_')
-                        inner_config._choices = api_account_ids
-                        if user_provided_options and config_dash in user_provided_options:
-                            user_provide_account_id = user_provided_options[config_dash]
-                            if (api_account_ids and len(api_account_ids) > 0 and
-                                not any(account_id.lower() == user_provide_account_id.lower()
-                                        for account_id in api_account_ids)):
-                                raise ValueError(f"The provided account id '{user_provide_account_id}' is not valid, "
-                                                 f"available: {api_account_ids}")
-                        existing_account = lean_config.get(inner_config._id)
-                        if existing_account and (existing_account not in api_account_ids
-                                                 or (interactive and len(api_account_ids) > 1)):
-                            # Clear a stale account, or an ambiguous one when the user can be prompted,
-                            # so the user selects from the current API choices
-                            lean_config.pop(inner_config._id)
-                        break
                 continue
 
             property_name = self.convert_lean_key_to_variable(configuration._id)
@@ -378,23 +285,6 @@ class JsonModule(ABC):
                 for config in self._lean_configs
                 if (isinstance(config, PathParameterUserInput)
                     and self._check_if_config_passes_filters(config, all_for_platform_type=False))}
-
-    def ensure_module_installed(self, organization_id: str, module_version: str) -> None:
-        """
-        Ensures that the specified module is installed. If the module is not installed, it will be installed.
-
-        Args:
-            organization_id (str): The ID of the organization where the module should be installed.
-            module_version (str): The version of the module to install. If not provided,
-            the latest version will be installed.
-
-        Returns:
-            None
-        """
-        if not self._is_module_installed and self._installs:
-            container.logger.debug(f"JsonModule.ensure_module_installed(): installing module {self}: {self._product_id}")
-            container.module_manager.install_module(self._product_id, organization_id, module_version)
-            self._is_module_installed = True
 
     def get_default(self, lean_config: Dict[str, Any], key: str, environment_name: str, logger: Logger):
         user_choice = None

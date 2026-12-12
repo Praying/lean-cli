@@ -40,12 +40,11 @@ from PyInstaller.utils.hooks import collect_dynamic_libs
 # distribution needs to be installed in the machine when trying to package.
 # dist, group, name
 # plotext loads its kernel library through ctypes, which the analysis cannot see
-a = Entrypoint('lean', 'console_scripts', 'lean', binaries=collect_dynamic_libs('plotext'))
+a = Entrypoint('lean', 'console_scripts', 'lean', binaries=collect_dynamic_libs('plotext'),
+               datas=[(os.path.join(SPECPATH, '../lean/models/cli/providers.json'), 'lean/models/cli')])
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
-# update executable name to lean-cli as modules.json is expected to be inside lean/
-# the portable directory can't have two files with name lean 
 exe = EXE(
     pyz,
     a.scripts,

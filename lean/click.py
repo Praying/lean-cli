@@ -21,43 +21,7 @@ from lean.constants import DEFAULT_LEAN_CONFIG_FILE_NAME, CONTAINER_LABEL_LEAN_V
 from lean.container import container
 from lean.models.errors import MoreInfoError
 from lean.models.logger import Option
-from lean.models.errors import AuthenticationError
 
-
-def get_whoami_message() -> str:
-    """
-    Retrieves a message indicating the currently logged-in user's name and email.
-
-    This function checks if the user is logged in by verifying the presence of a user ID
-    and API token. If the user is logged in, it retrieves the user's personal organization
-    and finds the admin member associated with that organization. It then returns a message
-    containing the admin member's name and email address. If the user is not logged in,
-    it returns a message indicating that the user is not logged in.
-
-    Returns:
-        str: A message indicating the logged-in user's name and email,
-             or a message stating that the user is not logged in.
-    """
-    api_client = container.api_client
-    cli_config_manager = container.cli_config_manager
-
-    if cli_config_manager.has_credentials():
-        try:
-            organizations = api_client.organizations.get_all()
-            logged_in = True
-        except AuthenticationError:
-            logged_in = False
-    else:
-        logged_in = False
-
-    if not logged_in:
-        return "not logged in"
-
-    personal_organization_id = next(o.id for o in organizations if o.ownerName == "You")
-    personal_organization = api_client.organizations.get(personal_organization_id)
-    member = next(m for m in personal_organization.members if m.isAdmin)
-
-    return f"logged in as {member.name} ({member.email})"
 
 def get_disk_space_info(path: Path) -> str:
     try:
@@ -165,10 +129,6 @@ class VerboseOption(ClickOption):
                      f"  VS Code version: {vscode_version}\n"
                      f"  VS Code installed versions: {vscode_installed_extensions}\n"
                      f"  Docker version: {docker_version}\n")
-        try:
-            logger.debug(get_whoami_message())
-        except:
-            logger.debug("Unable to retrieve login information. The user might not be logged in.")
 
 
 def verbose_option() -> Callable[[FC], FC]:
@@ -181,20 +141,17 @@ class LeanCommand(Command):
     def __init__(self,
                  requires_lean_config: bool = False,
                  requires_docker: bool = False,
-                 allow_unknown_options: bool = False,
                  *args,
                  **kwargs):
         """Creates a new LeanCommand instance.
 
         :param requires_lean_config: True if this command requires a Lean config, False if not
         :param requires_docker: True if this command uses Docker, False if not
-        :param allow_unknown_options: True if unknown options are allowed, False if not
         :param args: the args that are passed on to the click.Command constructor
         :param kwargs: the kwargs that are passed on to the click.Command constructor
         """
         self._requires_lean_config = requires_lean_config
         self._requires_docker = requires_docker
-        self._allow_unknown_options = allow_unknown_options
 
         super().__init__(*args, **kwargs)
 
@@ -202,12 +159,7 @@ class LeanCommand(Command):
         # max_content_width defaults to 80, which we increase to 120 to improve readability on wide terminals
         self.context_settings["max_content_width"] = 120
 
-        # Don't fail if unknown options are passed in when they're allowed
-        self.context_settings["ignore_unknown_options"] = allow_unknown_options
-        self.context_settings["allow_extra_args"] = allow_unknown_options
-
     def invoke(self, ctx: Context):
-        container.data_downloader.update_database_files()
         if self._requires_lean_config:
             lean_config_manager = container.lean_config_manager
             try:
@@ -252,36 +204,7 @@ class LeanCommand(Command):
                     args = ["sudo", "--preserve-env=HOME,DOCKER_CLIENT_TIMEOUT", executable, *argv]
                     execlp(args[0], *args)
 
-        if self._allow_unknown_options:
-            from itertools import chain
-            # Unknown options are passed to ctx.args and need to be parsed manually
-            # We parse them to ctx.params so they're available like normal options
-            # Because of this all commands with allow_unknown_options=True must have a **kwargs argument
-            arguments = list(chain(*[arg.split("=") for arg in ctx.args]))
-
-            skip_next = False
-            for index in range(len(arguments) - 1):
-                if skip_next:
-                    skip_next = False
-                    continue
-
-                if arguments[index].startswith("--"):
-                    option = arguments[index].replace("--", "")
-                    value = arguments[index + 1]
-                    ctx.params[option] = value
-                    skip_next = True
-
-        update_manager = container.update_manager
-        update_manager.show_announcements()
-
-        if ctx.params.get("update", False):
-            update_manager.force_refresh_modules_json()
-
-        result = super().invoke(ctx)
-
-        update_manager.warn_if_cli_outdated()
-
-        return result
+        return super().invoke(ctx)
 
     def get_params(self, ctx: Context):
         params = super().get_params(ctx)
@@ -462,7 +385,7 @@ You are missing the following option{"s" if len(missing_options) > 1 else ""}:
 def backtest_parameter_option(func: FC) -> FC:
     """Decorator that adds the --parameter option to Click commands.
 
-    This decorator can be used with both cloud and local backtest commands
+    This decorator can be used with local backtest commands
     to add support for passing parameters via command line.
 
     Example usage:

@@ -11,6 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
 from click.testing import CliRunner
 
 from lean.commands import lean
@@ -38,23 +39,40 @@ def test_lean_shows_error_when_running_unknown_command() -> None:
 
 
 def test_lean_runs_top_level_commands_by_unique_prefix() -> None:
-    result = CliRunner().invoke(lean, ["cl", "--help"])
+    result = CliRunner().invoke(lean, ["ba", "--help"])
 
     assert result.exit_code == 0
-    assert "Interact with the QuantConnect cloud." in result.output
+    assert "Backtest a project locally" in result.output
     assert "backtest" in result.output
 
 
 def test_lean_runs_nested_commands_by_unique_prefix() -> None:
-    result = CliRunner().invoke(lean, ["cloud", "st", "--help"])
+    result = CliRunner().invoke(lean, ["config", "ge", "--help"])
 
     assert result.exit_code == 0
-    assert "Show the live trading status of a project in the cloud." in result.output
-    assert "PROJECT" in result.output
+    assert "Get the current value of a configurable option." in result.output
+    assert "KEY" in result.output
 
 
 def test_lean_reports_ambiguous_prefixes() -> None:
     result = CliRunner().invoke(lean, ["c"])
 
     assert result.exit_code != 0
-    assert "Too many matches: cloud, config, create-project" in result.output
+    assert "Too many matches: config, create-project" in result.output
+
+
+@pytest.mark.parametrize("command", ["cloud", "private-cloud", "login", "logout", "whoami"])
+def test_remote_commands_are_not_registered(command: str) -> None:
+    result = CliRunner().invoke(lean, [command, "--help"])
+    assert result.exit_code == 2
+    assert "No such command" in result.output
+
+
+@pytest.mark.parametrize("args", [["init", "--organization", "abc"],
+                                  ["data", "download", "--dataset", "sample"],
+                                  ["data", "download", "--data-provider-historical", "QuantConnect"],
+                                  ["data", "download", "--project", "123"]])
+def test_remote_options_are_rejected(args, requests_mock) -> None:
+    result = CliRunner().invoke(lean, args)
+    assert result.exit_code == 2
+    assert not requests_mock.calls

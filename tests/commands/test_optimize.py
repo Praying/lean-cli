@@ -19,7 +19,6 @@ import pytest
 from click.testing import CliRunner
 
 from lean.commands import lean
-from lean.components.cloud.module_manager import ModuleManager
 from lean.components.config.storage import Storage
 from lean.components import reserved_names, output_reserved_names
 from lean.constants import DEFAULT_ENGINE_IMAGE, LEAN_ROOT_PATH
@@ -818,8 +817,7 @@ def test_optimize_used_data_downloader_specified_with_data_provider_option() -> 
 
     Storage(str(Path.cwd() / "Python Project" / "config.json")).set("parameters", {"param1": "1"})
 
-    with mock.patch.object(ModuleManager, "install_module"):
-        result = CliRunner().invoke(lean, ["optimize", "Python Project",
+    result = CliRunner().invoke(lean, ["optimize", "Python Project",
                                            "--data-provider-historical", "Polygon",
                                            "--polygon-api-key", "my-key"])
 
@@ -848,7 +846,7 @@ def test_optimize_runs_lean_container_with_paths_to_mount() -> None:
     Storage(str(Path.cwd() / "Python Project" / "config.json")).set("parameters", {"param1": "1"})
 
     with mock.patch.object(JsonModule, "get_paths_to_mount", return_value={"some-config": "/path/to/file.json"}):
-        result = CliRunner().invoke(lean, ["optimize", "Python Project", "--data-provider-historical", "QuantConnect"])
+        result = CliRunner().invoke(lean, ["optimize", "Python Project", "--data-provider-historical", "Local"])
 
     assert result.exit_code == 0
 

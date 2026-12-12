@@ -235,3 +235,20 @@ def test_decrypt_aborts_when_provided_key_different_from_key_in_config_file() ->
     result = CliRunner().invoke(lean, ["decrypt", "Python Project", "--key", encryption_file_path_y])
 
     assert result.exit_code != 0
+
+
+def test_decrypt_legacy_project_uses_workspace_salt_without_a_login(monkeypatch, requests_mock) -> None:
+    create_fake_lean_cli_directory()
+    project = Path("Python Project")
+    original = (project / "main.py").read_text(encoding="utf-8")
+    key = Path("key.txt")
+    key.write_text("local key", encoding="utf-8")
+    monkeypatch.setattr("secrets.token_hex", lambda size: "legacy-salt")
+    assert CliRunner().invoke(lean, ["encrypt", str(project), "--key", str(key)]).exit_code == 0
+    container.project_config_manager.get_project_config(project).delete("encryption-salt")
+    container.lean_config_manager.set_properties({"organization-id": "legacy-salt"})
+
+    result = CliRunner().invoke(lean, ["decrypt", str(project)])
+    assert result.exit_code == 0, result.exception
+    assert (project / "main.py").read_text(encoding="utf-8") == original
+    assert not requests_mock.calls

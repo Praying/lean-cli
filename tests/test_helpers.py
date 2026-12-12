@@ -12,26 +12,16 @@
 # limitations under the License.
 
 import json
-import responses
-from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
-from unittest import mock
 
 import pytest
 from pyfakefs.fake_filesystem import FakeFilesystem
 
-from lean.components.util.http_client import HTTPClient
-from lean.components.api.api_client import APIClient
-from lean.constants import DEFAULT_LEAN_DOTNET_FRAMEWORK, API_BASE_URL
-from lean.models.cli import (cli_brokerages, cli_data_downloaders, cli_data_queue_handlers,
-                             cli_addon_modules, cli_history_provider)
-
+from lean.constants import DEFAULT_LEAN_DOTNET_FRAMEWORK
 from lean.commands.create_project import (DEFAULT_CSHARP_MAIN, DEFAULT_CSHARP_NOTEBOOK, DEFAULT_PYTHON_MAIN,
                                           DEFAULT_PYTHON_NOTEBOOK, LIBRARY_PYTHON_MAIN, LIBRARY_CSHARP_MAIN)
 from lean.components.util.project_manager import ProjectManager
-from lean.models.api import QCLanguage, QCProject, QCFullOrganization, ProjectEncryptionKey, \
-    QCOrganizationData, QCOrganizationCredit, QCNode, QCNodeList, QCNodePrice, QCLeanEnvironment
 
 
 def _get_python_project_files(path: Path) -> dict:
@@ -91,9 +81,6 @@ def _get_lean_config_file_content() -> str:
     // data-folder documentation
     "data-folder": "data",
 
-    // organization-id documentation
-    "organization-id": "abc",
-
     "project-id": 123
 }
 """
@@ -112,65 +99,6 @@ def create_fake_lean_cli_directory() -> None:
     }
 
     _write_fake_directory(files)
-
-
-def setup_mock_api_client_and_responses() -> APIClient:
-    """
-    Sets up a mock API client and configures a mock response for API calls.
-
-    - Creates a mock `APIClient` with test credentials.
-    - Adds a mock POST response to the `live/auth0/read` endpoint with sample authorization data.
-
-    Returns:
-        APIClient: A mock API client for testing.
-    """
-    api_client = APIClient(mock.Mock(), HTTPClient(mock.Mock()), user_id="123", api_token="abc")
-
-    responses.add(
-        responses.GET,
-        "https://raw.githubusercontent.com/QuantConnect/Lean/master/Data/symbol-properties/symbol-properties-database.csv",
-        body="",
-        status=200
-    )
-
-    responses.add(
-        responses.GET,
-        "https://raw.githubusercontent.com/QuantConnect/Lean/master/Data/market-hours/market-hours.json",
-        body="",
-        status=200
-    )
-
-    responses.add(
-        responses.GET,
-        "https://raw.githubusercontent.com/QuantConnect/Lean/master/Data/market-hours/market-hours-database.json",
-        body="",
-        status=200
-    )
-
-    responses.add(
-        responses.POST,
-        f"{API_BASE_URL}modules/list",
-        json={
-            "files": [],
-            "success": "true"
-        },
-        status=200
-    )
-
-    responses.add(
-        responses.POST,
-        f"{API_BASE_URL}live/auth0/read",
-        json={
-            "authorization": {
-                "accounts": [
-                    {"id": "123", "name": "123 | Margin | USD"}
-                ]
-            },
-            "success": "true"
-        },
-        status=200
-    )
-    return api_client
 
 
 def create_fake_lean_cli_project(name: str, language: str) -> None:
@@ -208,102 +136,6 @@ def create_fake_lean_cli_directory_with_subdirectories(depth: int) -> None:
     }
 
     _write_fake_directory(files)
-
-
-def create_api_project(id: int, name: str, encrypted: bool=False, encryptionKey: ProjectEncryptionKey=None) -> QCProject:
-    """Creates a fake API project response."""
-    return QCProject(
-        projectId=id,
-        organizationId="123",
-        name=name,
-        description="Description",
-        modified=datetime.now(),
-        created=datetime.now(),
-        language=QCLanguage.Python,
-        collaborators=[],
-        leanVersionId=10500,
-        leanPinnedToMaster=True,
-        leanEnvironment=1,
-        parameters=[],
-        libraries=[],
-        encrypted= encrypted,
-        encryptionKey=encryptionKey
-    )
-
-
-def create_api_organization() -> QCFullOrganization:
-    return QCFullOrganization(id="1",
-                              name="a",
-                              seats=1,
-                              type="type",
-                              credit=QCOrganizationCredit(movements=[], balance=1000000),
-                              products=[],
-                              data=QCOrganizationData(signedTime=None, current=False),
-                              members=[])
-
-
-def create_qc_nodes() -> QCNodeList:
-    backtest = [QCNode(
-        id="1",
-        name="backtest",
-        sku="backtest_test",
-        busy=False,
-        projectName="Python Project",
-        description="test node",
-        usedBy="Python Project",
-        price=QCNodePrice(monthly=1, yearly=2),
-        speed=0.1,
-        cpu=1,
-        ram=0.2,
-        assets=1
-    )]
-    research = [QCNode(
-        id="2",
-        name="research",
-        sku="research_test",
-        busy=False,
-        projectName="Python Project",
-        description="test node",
-        usedBy="Python Project",
-        price=QCNodePrice(monthly=1, yearly=2),
-        speed=0.1,
-        cpu=1,
-        ram=0.2,
-        assets=2
-    )]
-    live = [QCNode(
-        id="3",
-        name="live",
-        sku="live_test",
-        busy=False,
-        projectName="Python Project",
-        description="test node",
-        usedBy="Python Project",
-        price=QCNodePrice(monthly=1, yearly=2),
-        speed=0.1,
-        cpu=1,
-        ram=0.2,
-        assets=3
-    )]
-
-    return QCNodeList(backtest=backtest, research=research, live=live)
-
-
-def create_lean_environments() -> List[QCLeanEnvironment]:
-    return [
-        QCLeanEnvironment(id=1, name="Foundation Default", path=None, description="", public=True),
-        QCLeanEnvironment(id=2,
-                          name="Foundation Tensorforce",
-                          path="/Foundation-Tensorforce",
-                          description="",
-                          public=True)
-    ]
-
-
-def reset_state_installed_modules() -> None:
-    for data_provider in (cli_brokerages + cli_data_downloaders + cli_data_queue_handlers
-                          + cli_addon_modules + cli_history_provider):
-        data_provider.__setattr__("_is_module_installed", False)
 
 
 def _find_working_bash() -> Optional[str]:

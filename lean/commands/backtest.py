@@ -19,8 +19,8 @@ from lean.click import LeanCommand, PathParameter, backtest_parameter_option, Ca
 from lean.constants import DEFAULT_ENGINE_IMAGE, LEAN_ROOT_PATH, OUTPUT_DIRECTORY_NAME_FORMAT
 from lean.container import container, Logger
 from lean.models.utils import DebuggingMethod
-from lean.models.cli import cli_data_downloaders, cli_addon_modules
-from lean.components.util.json_modules_handler import build_and_configure_modules, non_interactive_config_build_for_name
+from lean.models.cli import cli_data_downloaders
+from lean.components.util.json_modules_handler import non_interactive_config_build_for_name
 from lean.models.click_options import options_from_json, get_configs_for_options
 
 # The _migrate_* methods automatically update launch configurations for a given debugging method.
@@ -241,13 +241,6 @@ def _migrate_csharp_csproj(project_dir: Path) -> None:
               default="Local",
               help="Update the Lean configuration file to retrieve data from the given historical provider")
 @options_from_json(get_configs_for_options("backtest"))
-@option("--download-data",
-              is_flag=True,
-              default=False,
-              help="Update the Lean configuration file to download data from the QuantConnect API, alias for --data-provider-historical QuantConnect")
-@option("--data-purchase-limit",
-              type=int,
-              help="The maximum amount of QCC to spend on downloading data during the backtest when using QuantConnect as historical data provider")
 @option("--release",
               is_flag=True,
               default=False,
@@ -265,10 +258,6 @@ def _migrate_csharp_csproj(project_dir: Path) -> None:
 @option("--backtest-name",
               type=str,
               help="Backtest name")
-@option("--addon-module",
-              type=str,
-              multiple=True,
-              hidden=True)
 @option("--extra-config",
               type=(str, str),
               multiple=True,
@@ -288,14 +277,11 @@ def backtest(project: Path,
              detach: bool,
              debug: Optional[str],
              data_provider_historical: Optional[str],
-             download_data: bool,
-             data_purchase_limit: Optional[int],
              release: bool,
              image: Optional[str],
              python_venv: Optional[str],
              update: bool,
              backtest_name: str,
-             addon_module: Optional[List[str]],
              extra_config: Optional[Tuple[str, str]],
              extra_docker_config: Optional[str],
              no_update: bool,
@@ -355,23 +341,15 @@ def backtest(project: Path,
 
     lean_config = lean_config_manager.get_complete_lean_config(environment_name, algorithm_file, debugging_method)
 
-    if download_data:
-        data_provider_historical = "QuantConnect"
-
-    organization_id = container.organization_manager.try_get_working_organization_id()
     paths_to_mount = None
 
-    engine_image, container_module_version, project_config = container.manage_docker_image(image, update, no_update,
-                                                                                           algorithm_file.parent)
+    engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
 
     if data_provider_historical is not None:
         data_provider = non_interactive_config_build_for_name(lean_config, data_provider_historical,
                                                               cli_data_downloaders, kwargs, logger, environment_name)
-        data_provider.ensure_module_installed(organization_id, container_module_version)
         container.lean_config_manager.set_properties(data_provider.get_settings())
         paths_to_mount = data_provider.get_paths_to_mount()
-
-    lean_config_manager.configure_data_purchase_limit(lean_config, data_purchase_limit)
 
     if not output.exists():
         output.mkdir(parents=True)
@@ -393,10 +371,6 @@ def backtest(project: Path,
 
     if python_venv is not None and python_venv != "":
         lean_config["python-venv"] = f'{"/" if python_venv[0] != "/" else ""}{python_venv}'
-
-    # Configure addon modules
-    build_and_configure_modules(addon_module, cli_addon_modules, organization_id, lean_config,
-                                kwargs, logger, environment_name, container_module_version)
 
     if parameter:
         # Override existing parameters if any are provided via --parameter

@@ -281,8 +281,7 @@ def report(backtest_results: Optional[Path],
                                            type="bind",
                                            read_only=True))
 
-    engine_image, container_module_version, project_config = container.manage_docker_image(image, update, False,
-                                                                                           project_directory)
+    engine_image, _ = container.manage_docker_image(image, update, False, project_directory)
 
     success = container.docker_manager.run_image(engine_image, **run_options)
     if not success:

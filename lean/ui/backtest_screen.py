@@ -34,7 +34,7 @@ from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 
 from lean.ui.projects import UIProject
-from lean.ui.results import (ORDERS_PAGE, BacktestResult, BacktestSource, Order, list_cloud_backtests,
+from lean.ui.results import (ORDERS_PAGE, BacktestResult, BacktestSource, Order,
                              list_local_backtests, sort_newest_first)
 from lean.ui.ticks import format_value_ticks, time_ticks, value_ticks
 
@@ -76,7 +76,6 @@ REPLACED_STATISTICS = {"Fees", "Holdings", "Net Profit", "Probabilistic Sharpe R
 # The next page of orders loads when the cursor or the scroll position is this many rows from the end
 ORDERS_LOAD_MARGIN = 20
 
-# Orders can be readable a little after a cloud backtest completes, until then loading them is retried
 ORDERS_RETRY_SECONDS = 10
 ORDERS_RETRIES = 6
 
@@ -246,7 +245,7 @@ class OrdersTable(DataTable):
 
 
 class BacktestPicker(ModalScreen[Optional[int]]):
-    """Lists a project's backtests, local and cloud, to pick one to show."""
+    """Lists a project's backtests, to pick one to show."""
 
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel")]
 
@@ -278,7 +277,7 @@ class BacktestPicker(ModalScreen[Optional[int]]):
         for index, backtest in enumerate(self._backtests):
             if all(w in f"{backtest.name} {backtest.location}".casefold() for w in words):
                 options.add_option(Option(Text.assemble(
-                    (f"{backtest.location:<6}", "cyan" if backtest.location == "cloud" else "yellow"), "  ",
+                    (f"{backtest.location:<6}", "yellow"), "  ",
                     (f"{_format_created(backtest):<17}", "dim"), "  ", backtest.name), id=str(index)))
         ids = [options.get_option_at_index(i).id for i in range(options.option_count)]
         if ids:
@@ -337,10 +336,9 @@ class BacktestScreen(Screen):
     BacktestScreen #statistics-scroll { height: 1fr; }
     """
 
-    def __init__(self, project: UIProject, logged_in: bool, live: Optional[LiveRun] = None) -> None:
+    def __init__(self, project: UIProject, live: Optional[LiveRun] = None) -> None:
         super().__init__()
         self._project = project
-        self._logged_in = logged_in
         self._live = live
         self._backtests: List[BacktestSource] = [live.source] if live is not None else []
         self._selected = 0
@@ -395,18 +393,9 @@ class BacktestScreen(Screen):
     @work(thread=True, exclusive=True, group="list")
     def _list_backtests(self) -> None:
         backtests: List[BacktestSource] = list(list_local_backtests(self._project.path))
-        error = None
-        if self._project.is_cloud and self._logged_in:
-            try:
-                backtests.extend(list_cloud_backtests(self._project.cloud_id))
-            except Exception as exception:
-                error = exception
-        self.app.call_from_thread(self._set_backtests, sort_newest_first(backtests), error)
+        self.app.call_from_thread(self._set_backtests, sort_newest_first(backtests))
 
-    def _set_backtests(self, backtests: List[BacktestSource], error: Optional[Exception]) -> None:
-        if error is not None:
-            self.notify(f"Could not load cloud backtests: {error}", severity="error")
-
+    def _set_backtests(self, backtests: List[BacktestSource]) -> None:
         current = self.backtest
         if self._live is not None:
             # The backtest being run stays first, the listing may not include it yet
@@ -450,24 +439,6 @@ class BacktestScreen(Screen):
 
     # The backtest the UI is running
 
-    def set_live_source(self, source: BacktestSource) -> None:
-        """Replaces the backtest being run, once a new cloud backtest has an id."""
-        if self._live is None:
-            return
-        current = self.backtest
-        old_source = self._live.source
-        self._live.source = source
-        self._backtests = [source] + [b for b in self._backtests if b is not old_source and b.id != source.id]
-        if current is old_source:
-            self._selected = 0
-            self._result = None
-            self._log_loaded_for = source.id
-            if self.is_mounted:
-                self._update_position()
-                self._load()
-        else:
-            self._selected = next((i for i, b in enumerate(self._backtests) if b is current), 0)
-
     def add_live_line(self, line: str) -> None:
         if self._live is None:
             return
@@ -482,10 +453,6 @@ class BacktestScreen(Screen):
         self._live.exit_code = exit_code
         if self.is_mounted and self._is_live(self.backtest):
             self._load()
-
-    @property
-    def live_source(self) -> Optional[BacktestSource]:
-        return self._live.source if self._live is not None else None
 
     def _is_live(self, source: Optional[BacktestSource]) -> bool:
         return self._live is not None and source is not None and source is self._live.source
@@ -658,7 +625,6 @@ class BacktestScreen(Screen):
 
         self._show_orders(orders)
         self._orders_count += len(orders)
-        # A running cloud backtest serves no orders yet but still reports a length, which is only trusted with orders
         self._orders_total = max(total or 0, self._orders_count) if orders else self._orders_count
         self._label_orders()
 

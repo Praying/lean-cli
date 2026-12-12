@@ -30,8 +30,7 @@ from lean.constants import DEFAULT_ENGINE_IMAGE
 from lean.container import container
 from lean.models.docker import DockerImage
 from lean.models.json_module import JsonModule
-from tests.test_helpers import create_fake_lean_cli_directory, reset_state_installed_modules, \
-    setup_mock_api_client_and_responses
+from tests.test_helpers import create_fake_lean_cli_directory
 from tests.conftest import initialize_container
 from click.testing import Result
 
@@ -173,7 +172,7 @@ def test_live_calls_lean_runner_with_paths_to_mount() -> None:
     with mock.patch.object(JsonModule, "get_paths_to_mount", return_value={"some-config": "/path/to/file.json"}):
         result = CliRunner().invoke(lean, ["live", "Python Project",
                                            "--environment", "live-paper",
-                                           "--data-provider-historical", "QuantConnect"])
+                                           "--data-provider-historical", "Local"])
 
     assert result.exit_code == 0
 
@@ -432,10 +431,6 @@ brokerage_required_options = {
         "tt-order-routing-port": "abc",
         "tt-log-fix-messages": "no"
     },
-    "CharlesSchwab": {
-        "charles-schwab-account-number": "123",
-        "charles-schwab-user-name": "user"
-    },
     "Bybit": {
         "bybit-api-key": "abc",
         "bybit-api-secret": "abc",
@@ -455,7 +450,6 @@ data_feed_required_options = {
     "Samco": brokerage_required_options["Samco"],
     "Quant Bridge": quant_bridge_required_options,
     "Kraken": brokerage_required_options["Kraken"],
-    "CharlesSchwab": brokerage_required_options["CharlesSchwab"],
     "Bybit": brokerage_required_options["Bybit"],
 }
 
@@ -474,7 +468,6 @@ data_provider_required_options = {
 
 
 data_providers_required_options = {
-    "QuantConnect": {},
     "local": {},
     "Quant Bridge": quant_bridge_required_options
 }
@@ -566,7 +559,10 @@ def test_live_non_interactive_aborts_when_missing_data_feed_options(data_feed: s
 
     container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock())
 
-    required_options = data_feed_required_options[data_feed].items()
+    # The environment and VIP options apply to the brokerage, not the data feed.
+    brokerage_only = {"tradier-environment", "binance-use-testnet", "bybit-use-testnet", "bybit-vip-level"}
+    required_options = [(key, value) for key, value in data_feed_required_options[data_feed].items()
+                        if key not in brokerage_only]
     for length in range(len(required_options)):
         for current_options in itertools.combinations(required_options, length):
             options = []
@@ -595,7 +591,6 @@ def test_live_non_interactive_do_not_store_non_persistent_properties_in_lean_con
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    container.api_client = setup_mock_api_client_and_responses()
 
     lean_runner = container.lean_runner
 
@@ -642,7 +637,6 @@ def test_live_non_interactive_calls_run_lean_when_all_options_given(brokerage: s
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    container.api_client = setup_mock_api_client_and_responses()
     lean_runner = container.lean_runner
 
     options = []
@@ -685,7 +679,6 @@ def test_live_non_interactive_calls_run_lean_when_all_options_given_with_multipl
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    container.api_client = setup_mock_api_client_and_responses()
     lean_runner = container.lean_runner
 
     options = []
@@ -794,7 +787,10 @@ def test_live_non_interactive_falls_back_to_lean_config_for_data_feed_settings(d
 
     create_fake_lean_cli_directory()
 
-    required_options = data_feed_required_options[data_feed].items()
+    # The environment and VIP options apply to the brokerage, not the data feed.
+    brokerage_only = {"tradier-environment", "binance-use-testnet", "bybit-use-testnet", "bybit-vip-level"}
+    required_options = [(key, value) for key, value in data_feed_required_options[data_feed].items()
+                        if key not in brokerage_only]
     for length in range(len(required_options)):
         comb = itertools.combinations(required_options, length)
         # TODO: investigate the reason of slow iterations
@@ -845,7 +841,6 @@ def test_live_non_interactive_falls_back_to_lean_config_for_multiple_data_feed_s
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    mock_api_client = setup_mock_api_client_and_responses()
 
     required_options = list(data_feed_required_options[data_feed1].items()) + list(data_feed_required_options[data_feed2].items())
     if len(required_options) > 8:
@@ -855,7 +850,7 @@ def test_live_non_interactive_falls_back_to_lean_config_for_multiple_data_feed_s
         for current_options in itertools.combinations(required_options, length):
             lean_runner = mock.Mock()
             # refresh so we assert we are called once
-            initialize_container(None, lean_runner,api_client_to_use=mock_api_client)
+            initialize_container(None, lean_runner)
 
             options = []
 
@@ -1017,15 +1012,12 @@ def test_live_passes_custom_python_venv_to_lean_runner_when_given_as_option(pyth
                                             ("Tradier", ""),
                                             ("Tradier", "USD:100"),
                                             ("Zerodha", ""),
-                                            ("Zerodha", "USD:100"),
-                                            ("CharlesSchwab", ""),
-                                            ("CharlesSchwab", "USD:100")])
+                                            ("Zerodha", "USD:100")])
 def test_live_passes_live_cash_balance_to_lean_runner_when_given_as_option(brokerage: str, cash: str) -> None:
     if (brokerage == "Interactive Brokers" and sys.platform == "darwin"):
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    container.api_client = setup_mock_api_client_and_responses()
     lean_runner = container.lean_runner
 
     options = []
@@ -1086,15 +1078,12 @@ def test_live_passes_live_cash_balance_to_lean_runner_when_given_as_option(broke
                                                 ("Tradier", ""),
                                                 ("Tradier", "A:A 2T:1:145.1"),
                                                 ("Zerodha", ""),
-                                                ("Zerodha", "A:A 2T:1:145.1"),
-                                                ("CharlesSchwab", ""),
-                                                ("CharlesSchwab", "A:A 2T:1:145.1")])
+                                                ("Zerodha", "A:A 2T:1:145.1")])
 def test_live_passes_live_holdings_to_lean_runner_when_given_as_option(brokerage: str, holdings: str) -> None:
     if (brokerage == "Interactive Brokers" and sys.platform == "darwin"):
         pytest.skip("MacOS does not support IB tests")
 
     create_fake_lean_cli_directory()
-    container.api_client = setup_mock_api_client_and_responses()
     lean_runner = container.lean_runner
 
     options = []
@@ -1134,7 +1123,7 @@ def test_live_non_interactive_deploy_with_live_and_historical_provider_missed_hi
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
-    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock(), api_client = mock.MagicMock())
+    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock())
 
     provider_live_option = ["--data-provider-live", "Polygon" ]
 
@@ -1156,7 +1145,7 @@ def test_live_non_interactive_deploy_with_live_and_historical_provider_missed_li
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
-    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock(), api_client = mock.MagicMock())
+    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock())
 
     provider_live_option = ["--data-provider-live", "Polygon", "--polygon-api-key", "123"]
 
@@ -1179,7 +1168,7 @@ def test_live_non_interactive_deploy_fails_when_given_is_invalid(output_name: st
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
-    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock(), api_client = mock.MagicMock())
+    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock())
 
     provider_live_option = ["--data-provider-live", "Polygon", "--polygon-api-key", "123"]
 
@@ -1199,7 +1188,7 @@ def test_live_non_interactive_deploy_with_real_brokerage_without_credentials() -
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
-    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock(), api_client = mock.MagicMock())
+    container.initialize(docker_manager=mock.Mock(), lean_runner=mock.Mock())
 
     # create fake environment has IB configs already
     brokerage = ["--brokerage", "OANDA"]
@@ -1221,15 +1210,14 @@ def test_live_non_interactive_deploy_with_real_brokerage_without_credentials() -
 
 
 def create_lean_option(brokerage_name: str, data_provider_live_name: str, data_provider_historical_name: str,
-                       api_client: any, environment_modifier=None) -> Result:
-    reset_state_installed_modules()
+                       environment_modifier=None) -> Result:
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
     if environment_modifier:
         environment_modifier()
 
-    initialize_container(api_client_to_use=api_client)
+    initialize_container()
 
     option = ["--brokerage", brokerage_name]
     for key, value in brokerage_required_options[brokerage_name].items():
@@ -1244,7 +1232,7 @@ def create_lean_option(brokerage_name: str, data_provider_live_name: str, data_p
 
     if data_provider_historical_name is not None:
         option.extend(["--data-provider-historical", data_provider_historical_name])
-        if data_provider_historical_name is not "Local":
+        if data_provider_historical_name != "Local":
             for key, value in data_feed_required_options[data_provider_historical_name].items():
                 if f"--{key}" not in option:
                     option.extend([f"--{key}", value])
@@ -1256,99 +1244,6 @@ def create_lean_option(brokerage_name: str, data_provider_live_name: str, data_p
     assert result.exit_code == 0
     return result
 
-@pytest.mark.parametrize("brokerage_name,data_provider_live_name,data_provider_historical_name,brokerage_product_id,data_provider_live_product_id,data_provider_historical_id",
-                         [("Interactive Brokers", "ThetaData", "Polygon", "181", "344", "306"),
-                          ("Paper Trading", "ThetaData", "Polygon", None, "344", "306"),
-                          ("Tradier", "ThetaData", "AlphaVantage", "185", "344", "334"),
-                          ("Paper Trading", "ThetaData", "Local", None, "344", "222")])
-def test_live_deploy_with_different_brokerage_and_different_live_data_provider_and_historical_data_provider(brokerage_name: str, data_provider_live_name: str, data_provider_historical_name: str, brokerage_product_id: str, data_provider_live_product_id: str, data_provider_historical_id: str) -> None:
-    if (brokerage_name == "Interactive Brokers" and sys.platform == "darwin"):
-        pytest.skip("MacOS does not support IB tests")
-
-    api_client = mock.MagicMock()
-    create_lean_option(brokerage_name, data_provider_live_name, data_provider_historical_name, api_client)
-
-    # Filter method calls to include only 'modules.list_files' calls
-    filtered_calls = [call for call in api_client.method_calls if call[0] == 'modules.list_files']
-    is_exists = []
-    if brokerage_product_id is None and data_provider_historical_name != "Local":
-        assert len(api_client.method_calls) == 3
-        for m_c, id in zip(filtered_calls, [data_provider_live_product_id, data_provider_historical_id]):
-            if id in m_c[1]:
-                is_exists.append(True)
-        assert is_exists
-        assert len(is_exists) == 1
-    elif brokerage_product_id is None and data_provider_historical_name == "Local":
-        assert len(api_client.method_calls) == 2
-        if int(data_provider_live_product_id) in filtered_calls[0][1]:
-            is_exists.append(True)
-        assert is_exists
-        assert len(is_exists) == 1
-    else:
-        assert len(api_client.method_calls) == 4
-        for m_c, id in zip(filtered_calls, [data_provider_live_product_id, data_provider_historical_id, brokerage_product_id]):
-            if id in f"{m_c[1]}":
-                is_exists.append(True)
-        assert is_exists
-        assert len(is_exists) == 3
-
-@pytest.mark.parametrize("brokerage_name,data_provider_live_name,brokerage_product_id,data_provider_live_product_id",
-                         [("Interactive Brokers", "Polygon", "181", "306"),
-                          ("Tradier", "Polygon", "185", "306")])
-def test_live_non_interactive_deploy_with_different_brokerage_and_different_live_data_provider(brokerage_name: str, data_provider_live_name: str, brokerage_product_id: str, data_provider_live_product_id: str) -> None:
-    if (brokerage_name == "Interactive Brokers" and sys.platform == "darwin"):
-        pytest.skip("MacOS does not support IB tests")
-
-    api_client = mock.MagicMock()
-    create_lean_option(brokerage_name, data_provider_live_name, None, api_client)
-
-    assert len(api_client.method_calls) == 3
-
-    # Filter method calls to include only 'modules.list_files' calls
-    filtered_calls = [call for call in api_client.method_calls if call[0] == 'modules.list_files']
-    is_exists = []
-    for m_c, id in zip(filtered_calls, [data_provider_live_product_id, brokerage_product_id]):
-        if id in m_c[1]:
-            is_exists.append(True)
-    assert is_exists
-    assert len(is_exists) == 2
-
-@pytest.mark.parametrize("brokerage_name,data_provider_live_name,brokerage_product_id",
-                         [("Bybit", "Bybit", "305"),
-                          ("Coinbase Advanced Trade", "Coinbase Advanced Trade", "183"),
-                          ("Interactive Brokers", "Interactive Brokers", "181"),
-                          ("Tradier", "Tradier", "185")])
-def test_live_non_interactive_deploy_with_different_brokerage_with_the_same_live_data_provider(brokerage_name: str, data_provider_live_name: str, brokerage_product_id: str) -> None:
-    if (brokerage_name == "Interactive Brokers" and sys.platform == "darwin"):
-        pytest.skip("MacOS does not support IB tests")
-
-    api_client = mock.MagicMock()
-    create_lean_option(brokerage_name, data_provider_live_name, None, api_client)
-
-    print(api_client.call_args_list)
-    print(api_client.call_args)
-
-    for m_c in api_client.method_calls:
-        if brokerage_product_id in m_c[1]:
-            is_exist = True
-
-    assert is_exist
-
-@pytest.mark.parametrize("brokerage_name,data_provider_live_name,data_provider_live_product_id",
-                         [("Paper Trading", "ThetaData", "344"),
-                          ("Paper Trading", "Polygon", "306")])
-def test_live_non_interactive_deploy_paper_brokerage_different_live_data_provider(brokerage_name: str, data_provider_live_name: str, data_provider_live_product_id: str) -> None:
-    api_client = mock.MagicMock()
-    create_lean_option(brokerage_name, data_provider_live_name, None, api_client)
-
-    assert len(api_client.method_calls) == 2
-    for m_c in api_client.method_calls:
-        if data_provider_live_product_id in str(m_c[1]):
-            is_exist = True
-
-    assert is_exist
-
-
 @pytest.mark.parametrize("brokerage_name,data_provider_live_name,existing_cash,existing_holdings",
                          [("Paper Trading", "Polygon", "True", "True"),
                           ("Paper Trading", "Polygon", "True", "False"),
@@ -1356,7 +1251,6 @@ def test_live_non_interactive_deploy_paper_brokerage_different_live_data_provide
                           ("Paper Trading", "Polygon", "False", "False")])
 def test_live_state_file(brokerage_name: str, data_provider_live_name: str,
                     existing_cash: bool, existing_holdings: bool) -> None:
-    api_client = mock.MagicMock()
 
     def environment_modifier():
         result_directory = Path.cwd() / "Python Project" / "live" / "2024-09-26_17-25-28"
@@ -1375,7 +1269,7 @@ def test_live_state_file(brokerage_name: str, data_provider_live_name: str,
         with open(result_directory / "config", "w+") as out_file:
             json.dump({"algorithm-language": "Python", "parameters": {}, "id": "3875119070"}, out_file)
 
-    create_lean_option(brokerage_name, data_provider_live_name, None, api_client,
+    create_lean_option(brokerage_name, data_provider_live_name, None,
                        environment_modifier=environment_modifier)
 
 
@@ -1399,8 +1293,49 @@ def test_live_ignores_entries_in_the_live_directory_that_are_not_deployments(str
     deploy_module = import_module("lean.commands.live.deploy")
     with mock.patch.object(deploy_module, "configure_initial_cash_balance",
                            wraps=configure_initial_cash_balance) as configure_cash:
-        create_lean_option("Paper Trading", "Polygon", None, mock.MagicMock(), environment_modifier=environment_modifier)
+        create_lean_option("Paper Trading", "Polygon", None, environment_modifier=environment_modifier)
 
     # the deployment next to the stray entry is still read and its cash balance offered
     previous_cash_state = configure_cash.call_args[0][3]
     assert previous_cash_state["USD"]["amount"] == 100000.0
+
+
+@pytest.mark.parametrize("args", [
+    ["backtest"],
+    ["live", "deploy", "--environment", "live-paper"],
+    ["live", "deploy", "--brokerage", "Paper Trading", "--data-provider-live", "Custom data only"],
+])
+def test_local_docker_jobs_ignore_legacy_accounts_and_cloud_ids(args, requests_mock) -> None:
+    create_fake_lean_cli_directory()
+    docker = mock.Mock()
+    docker.get_image_label.side_effect = lambda image, label, default: default
+    container.initialize(docker_manager=docker)
+    container.project_config_manager.get_project_config(Path("Python Project")).set("cloud-id", 123)
+    credentials = {"job-user-id": "42", "api-access-token": "stale", "job-organization-id": "old",
+                   "organization-id": "old", "data-purchase-limit": 50}
+    container.lean_config_manager.set_properties({
+        **credentials,
+        "data-provider": "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider",
+        "environments": {
+            "backtesting": {**credentials, "project-id": 123},
+            "live-paper": {**credentials, "live-mode": True, "live-mode-brokerage": "PaperBrokerage",
+                           "data-queue-handler": ["QuantConnect.Lean.Engine.DataFeeds.Queues.LiveDataQueue"]}
+        }
+    })
+
+    result = CliRunner().invoke(lean, [*args, "Python Project", "--no-update"])
+    assert result.exit_code == 0, result.exception
+    assert not requests_mock.calls
+    docker.run_image.assert_called_once()
+    mounts = docker.run_image.call_args.kwargs["mounts"]
+    config_file = next(m["Source"] for m in mounts if m["Target"].endswith("/config.json"))
+    config = json.loads(Path(config_file).read_text(encoding="utf-8"))
+    assert config["project-id"] < 0
+    assert config["data-provider"].endswith(".DefaultDataProvider")
+    for settings in [config, *config["environments"].values()]:
+        assert credentials.keys().isdisjoint(settings)
+        assert settings.get("project-id") != 123
+    if args[0] == "live":
+        environment = config["environments"][config["environment"]]
+        assert environment["live-mode-brokerage"] == "PaperBrokerage"
+        assert environment["history-provider"] == ["SubscriptionDataReaderHistoryProvider"]

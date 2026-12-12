@@ -23,7 +23,6 @@ from lean.container import container
 from tests.test_helpers import create_fake_lean_cli_directory
 
 LOCAL_STATE = {"Cash": {"USD": {"Symbol": "USD", "Amount": 100000.0}}}
-CLOUD_STATE = {"cash": {"USD": {"Symbol": "USD", "Amount": 5000.0}}}
 
 
 def _live_directory() -> Path:
@@ -37,7 +36,7 @@ def _create_deployment(directory: Path, state: Dict[str, Any]) -> None:
 
 
 def _get_last_local_portfolio() -> Any:
-    return _get_last_portfolio(mock.MagicMock(), None, Path.cwd() / "Python Project")
+    return _get_last_portfolio(Path.cwd() / "Python Project")
 
 
 def test_get_last_portfolio_reads_the_latest_local_deployment() -> None:
@@ -86,25 +85,12 @@ def test_get_last_portfolio_reads_a_deployment_in_a_custom_output_directory() ->
     assert _get_last_local_portfolio() == {"cash": LOCAL_STATE["Cash"]}
 
 
-def test_get_last_portfolio_prefers_the_cloud_deployment_when_it_is_more_recent() -> None:
-    create_fake_lean_cli_directory()
-    _create_deployment(_live_directory() / "2024-09-26_17-25-28", LOCAL_STATE)
-
-    api_client = mock.MagicMock()
-    api_client.get.side_effect = lambda endpoint, *args, **kwargs: {
-        "live/read": {"success": True, "status": "Stopped", "stopped": "2030-01-01 00:00:00", "launched": "2029-12-31 00:00:00"},
-        "live/portfolio/read": {"portfolio": CLOUD_STATE}
-    }[endpoint]
-
-    assert _get_last_portfolio(api_client, 1234, Path.cwd() / "Python Project") == CLOUD_STATE
-
-
 def test_get_last_portfolio_reads_the_latest_deployment_of_the_given_project() -> None:
     create_fake_lean_cli_directory()
     _create_deployment(_live_directory() / "2024-09-26_17-25-28", LOCAL_STATE)
     _create_deployment(_live_directory() / "2024-09-25_17-25-28", {"Cash": {"USD": {"Symbol": "USD", "Amount": 1.0}}})
     # a newer deployment of another project must not be read
-    _create_deployment(Path.cwd() / "CSharp Project" / "live" / "2024-09-27_17-25-28", CLOUD_STATE)
+    _create_deployment(Path.cwd() / "CSharp Project" / "live" / "2024-09-27_17-25-28", {"cash": {}})
 
     assert _get_last_local_portfolio() == {"cash": LOCAL_STATE["Cash"]}
 
@@ -115,10 +101,3 @@ def test_get_last_portfolio_skips_a_newer_deployment_without_results() -> None:
     (_live_directory() / "2024-09-27_17-25-28").mkdir()
 
     assert _get_last_local_portfolio() == {"cash": LOCAL_STATE["Cash"]}
-
-
-def test_get_last_portfolio_reads_only_the_cloud_without_a_local_project() -> None:
-    create_fake_lean_cli_directory()
-    _create_deployment(_live_directory() / "2024-09-26_17-25-28", LOCAL_STATE)
-
-    assert _get_last_portfolio(mock.MagicMock(), None, None) is None

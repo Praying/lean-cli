@@ -23,22 +23,11 @@ from lean.models.options import ChoiceOption, Option
 class CLIConfigManager:
     """The CLIConfigManager class contains all configurable CLI options."""
 
-    def __init__(self, general_storage: Storage, credentials_storage: Storage) -> None:
+    def __init__(self, general_storage: Storage) -> None:
         """Creates a new CLIConfigManager instance.
 
         :param general_storage: the Storage instance for general, non-sensitive options
-        :param credentials_storage: the Storage instance for credentials
         """
-        self.user_id = Option("user-id",
-                              "The user id used when making authenticated requests to the QuantConnect API.",
-                              True,
-                              credentials_storage)
-
-        self.api_token = Option("api-token",
-                                "The API token used when making authenticated requests to the QuantConnect API.",
-                                True,
-                                credentials_storage)
-
         self.default_language = ChoiceOption("default-language",
                                              "The default language used when creating new projects.",
                                              ["python", "csharp"],
@@ -55,31 +44,12 @@ class CLIConfigManager:
                                      f"The Docker image used when running the research environment ({DEFAULT_RESEARCH_IMAGE} if not set).",
                                      False,
                                      general_storage)
-        self.database_update_frequency = Option("database-update-frequency",
-                                                "How often the databases are updated. "
-                                                "The format is DD.HH:MM:SS. If the frequency "
-                                                "is less than a day can just be HH:MM:SS. "
-                                                "Update can be disabled by setting this option to a non-date"
-                                                " value (-, _, ..., etc.). "
-                                                "If unset, default value is 1 day",
-                                                False,
-                                                general_storage)
 
         self.all_options = [
-            self.user_id,
-            self.api_token,
             self.default_language,
             self.engine_image,
             self.research_image,
-            self.database_update_frequency
         ]
-
-    def has_credentials(self) -> bool:
-        """Returns whether a user id and API token are stored, without checking them against the API.
-
-        :return: True if both credentials are set, False if not
-        """
-        return self.user_id.get_value() is not None and self.api_token.get_value() is not None
 
     def get_option_by_key(self, key: str) -> Option:
         """Returns the option matching the given key.

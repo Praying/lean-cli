@@ -1,69 +1,39 @@
-![Lean CLI](http://cdn.quantconnect.com.s3.us-east-1.amazonaws.com/i/github/lean-cli-splash.png)
+# LEAN CLI — local edition
 
-# QuantConnect Lean CLI
-
-[![Build Status](https://github.com/QuantConnect/lean-cli/workflows/Build/badge.svg)](https://github.com/QuantConnect/lean-cli/actions?query=workflow%3ABuild)
-[![PyPI Version](https://img.shields.io/pypi/v/lean)](https://pypi.org/project/lean/)
-[![Project Status](https://img.shields.io/pypi/status/lean)](https://pypi.org/project/lean/)
-
-The Lean CLI is a cross-platform CLI aimed at making it easier to develop with the LEAN engine locally and in the cloud.
-
-Visit the [documentation website](https://www.lean.io/docs/v2/lean-cli/key-concepts/getting-started) for comprehensive and up-to-date documentation.
-
-## Highlights
-
-- [Project scaffolding](https://www.lean.io/docs/v2/lean-cli/projects/project-management)
-- [Local autocomplete](https://www.lean.io/docs/v2/lean-cli/projects/autocomplete)
-- [Local data downloading](https://www.lean.io/docs/v2/lean-cli/datasets/downloading-quantconnect-data)
-- [Local backtesting](https://www.lean.io/docs/v2/lean-cli/backtesting/deployment#02-Run-Local-Backtests)
-- [Local debugging](https://www.lean.io/docs/v2/lean-cli/backtesting/debugging)
-- [Local research environment](https://www.lean.io/docs/v2/lean-cli/research)
-- [Local optimization](https://www.lean.io/docs/v2/lean-cli/optimization/deployment#02-Run-Local-Optimizations)
-- [Local live trading](https://www.lean.io/docs/v2/lean-cli/live-trading/quantconnect-paper-trading#02-Deploy-Local-Algorithms)
-- [Local backtest report creation](https://www.lean.io/docs/v2/lean-cli/backtesting/report#02-Generate-a-Report)
-- [Cloud synchronization](https://www.lean.io/docs/v2/lean-cli/projects/cloud-synchronization)
-- [Cloud backtesting](https://www.lean.io/docs/v2/lean-cli/backtesting/deployment#03-Run-Cloud-Backtests)
-- [Cloud optimization](https://www.lean.io/docs/v2/lean-cli/optimization/deployment#03-Run-Cloud-Optimizations)
-- [Cloud live trading](https://www.lean.io/docs/v2/lean-cli/live-trading/quantconnect-paper-trading#03-Deploy-Cloud-Algorithms)
+This fork runs LEAN on your machine. No QuantConnect account, organization, API token, or project sync is required. The CLI and terminal UI only operate on local projects. Existing workspaces can keep their `lean.json` and project files; legacy account and cloud IDs are ignored for execution.
 
 ## Installation
 
-The CLI can be installed and updated by running `pip install --upgrade lean`.
+Use Python 3.9+ and install this checkout rather than the upstream PyPI release:
 
-Note that many commands in the CLI require Docker to run. See [Get Docker](https://docs.docker.com/get-docker/) for instructions on how to install Docker for your operating system.
-
-**Note:** Some Linux users may need to install `tkinter` using the following commands:
-
-``` 
-For Python 3
-
-sudo apt-get install python3-tk
-
-For Python 2.7
-
-sudo apt-get install python-tk
+```sh
+python -m pip install -e .
 ```
-After installing the CLI, open a terminal in an empty directory and run `lean init`. This command downloads the latest configuration file and sample data from the [QuantConnect/Lean](https://github.com/QuantConnect/Lean) repository. We recommend running all Lean CLI commands in the same directory `lean init` was ran in.
+
+Install [Docker](https://docs.docker.com/get-docker/) for engine commands. `lean init` downloads sample data and launcher settings from the public [LEAN repository](https://github.com/QuantConnect/Lean). No login is needed. Image pulls, package installation, and third-party data requests may also use the network.
 
 ## Usage
 
-The Lean CLI supports multiple workflows. The examples below serve as a starting point, you're free to mix local and cloud features in any way you'd like.
+In an empty workspace, run:
 
-A cloud-focused workflow (local development, cloud execution) with the CLI may look like this:
-1. Open a terminal in the directory you ran `lean init` in.
-2. Run `lean cloud pull` to pull remotely changed files.
-3. Start programming locally and run backtests in the cloud with `lean cloud backtest "Project Name" --open --push` whenever there is something to backtest. The `--open` flag means that the backtest results will be opened in the browser when done, while the `--push` flag means that local changes are pushed to the cloud before running the backtest.
-4. Whenever you want to create a new project, run `lean create-project "Project Name"` and `lean cloud push --project "Project Name"` to create a new project containing some basic code and to push it to the cloud.
-5. When you're finished for the moment, run `lean cloud push` to push all locally changed files to the cloud.
+```sh
+lean init --language python
+lean project-create "My Project"
+lean backtest "My Project"
+lean research "My Project"
+```
 
-A locally-focused workflow (local development, local execution) with the CLI may look like this:
-1. Open a terminal in the directory you ran `lean init` in.
-2. Run `lean create-project "Project Name"` to create a new project with some basic code to get you started.
-3. Work on your strategy in `./Project Name`.
-4. Run `lean research "Project Name"` to start a Jupyter Lab session to perform research in.
-5. Run `lean backtest "Project Name"` to run a backtest whenever there's something to test. This runs your strategy in a Docker container containing the same packages as the ones used on QuantConnect.com, but with your own data.
+Use `lean ui` to browse local projects and backtest results. To start a local **paper** deployment without a brokerage account:
 
-You can save some typing by shortening command names to any unambiguous prefix. For example, `lean clo back` runs `lean cloud backtest`. If a prefix could match more than one command, the CLI shows you the options instead of guessing. They're handy for quick typing, but write out full command names in your scripts. A new command could later share the same prefix and break a shortcut that used to work.
+```sh
+lean live deploy "My Project" --brokerage "Paper Trading" --data-provider-live "Custom data only"
+```
+
+This feed does not supply market prices. Use your own custom data or select a third-party feed for live quotes. Deployment state comes from the project's local `live/` directory. `lean project-delete` deletes a local project directory, not a remote project.
+
+Provider options are bundled with the CLI. For third-party brokerages and data providers, use `--image` to select a compatible LEAN image with the required plugins already installed. The CLI does not install QuantConnect marketplace modules or obtain OAuth tokens through QuantConnect. Provider credentials and any independent plugin requirements still apply. Use `--no-update` with an existing image to skip image updates where supported.
+
+Local encryption stores a random salt in the project's `config.json`; keep this file with your encrypted sources and retain the key separately. To decrypt a legacy project, keep the original workspace organization ID in `lean.json` for local key derivation. It is not sent to a server.
 
 ## CLI Configurations
 
@@ -72,12 +42,9 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 <!-- configuration table start -->
 | Key | Description |
 | --- | --- |
-| `user-id` | The user id used when making authenticated requests to the QuantConnect API. |
-| `api-token` | The API token used when making authenticated requests to the QuantConnect API. |
 | `default-language` | The default language used when creating new projects (allowed values: python, csharp). |
 | `engine-image` | The Docker image used when running the LEAN engine (quantconnect/lean:latest if not set). |
 | `research-image` | The Docker image used when running the research environment (quantconnect/research:latest if not set). |
-| `database-update-frequency` | How often the databases are updated. The format is DD.HH:MM:SS. If the frequency is less than a day can just be HH:MM:SS. Update can be disabled by setting this option to a non-date value (-, _, ..., etc.). If unset, default value is 1 day |
 <!-- configuration table end -->
 
 ## Commands
@@ -87,23 +54,6 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 <!-- commands start -->
 - [`lean backtest`](#lean-backtest)
 - [`lean build`](#lean-build)
-- [`lean cloud backtest`](#lean-cloud-backtest)
-- [`lean cloud live`](#lean-cloud-live)
-- [`lean cloud live broadcast`](#lean-cloud-live-broadcast)
-- [`lean cloud live command`](#lean-cloud-live-command)
-- [`lean cloud live deploy`](#lean-cloud-live-deploy)
-- [`lean cloud live liquidate`](#lean-cloud-live-liquidate)
-- [`lean cloud live stop`](#lean-cloud-live-stop)
-- [`lean cloud object-store delete`](#lean-cloud-object-store-delete)
-- [`lean cloud object-store get`](#lean-cloud-object-store-get)
-- [`lean cloud object-store list`](#lean-cloud-object-store-list)
-- [`lean cloud object-store ls`](#lean-cloud-object-store-ls)
-- [`lean cloud object-store properties`](#lean-cloud-object-store-properties)
-- [`lean cloud object-store set`](#lean-cloud-object-store-set)
-- [`lean cloud optimize`](#lean-cloud-optimize)
-- [`lean cloud pull`](#lean-cloud-pull)
-- [`lean cloud push`](#lean-cloud-push)
-- [`lean cloud status`](#lean-cloud-status)
 - [`lean config get`](#lean-config-get)
 - [`lean config list`](#lean-config-list)
 - [`lean config set`](#lean-config-set)
@@ -126,8 +76,6 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 - [`lean live stop`](#lean-live-stop)
 - [`lean live submit-order`](#lean-live-submit-order)
 - [`lean live update-order`](#lean-live-update-order)
-- [`lean login`](#lean-login)
-- [`lean logout`](#lean-logout)
 - [`lean logs`](#lean-logs)
 - [`lean object-store delete`](#lean-object-store-delete)
 - [`lean object-store get`](#lean-object-store-get)
@@ -136,15 +84,11 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 - [`lean object-store properties`](#lean-object-store-properties)
 - [`lean object-store set`](#lean-object-store-set)
 - [`lean optimize`](#lean-optimize)
-- [`lean private-cloud add-compute`](#lean-private-cloud-add-compute)
-- [`lean private-cloud start`](#lean-private-cloud-start)
-- [`lean private-cloud stop`](#lean-private-cloud-stop)
 - [`lean project-create`](#lean-project-create)
 - [`lean project-delete`](#lean-project-delete)
 - [`lean report`](#lean-report)
 - [`lean research`](#lean-research)
 - [`lean ui`](#lean-ui)
-- [`lean whoami`](#lean-whoami)
 
 ### `lean backtest`
 
@@ -169,7 +113,7 @@ Options:
   -d, --detach                    Run the backtest in a detached Docker container and return immediately
   --debug [pycharm|ptvsd|debugpy|vsdbg|rider|local-platform]
                                   Enable a certain debugging method (see --help for more information)
-  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|CharlesSchwab|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|QuantConnect|Local|Quant Bridge|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|Webull|Public|eToro]
+  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Local|Quant Bridge|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   Update the Lean configuration file to retrieve data from the given historical provider
   --ib-user-name TEXT             Your Interactive Brokers username
   --ib-account TEXT               Your Interactive Brokers account id
@@ -199,10 +143,6 @@ Options:
   --kraken-api-secret TEXT        Your Kraken API secret
   --kraken-verification-tier [Starter|Intermediate|Pro]
                                   Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
   --iqfeed-iqconnect TEXT         The path to the IQConnect binary
   --iqfeed-username TEXT          Your IQFeed username
   --iqfeed-password TEXT          Your IQFeed password
@@ -237,14 +177,10 @@ Options:
                                   The Auth ID of the Quant Bridge server
   --bybit-api-key TEXT            Your Bybit API key
   --bybit-api-secret TEXT         Your Bybit API secret
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
   --alpaca-environment [live|paper]
                                   Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
+  --alpaca-api-key TEXT           Your Alpaca Api Key
+  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
   --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
   --eze-user-name TEXT            Your Eze Brokers username
@@ -268,10 +204,6 @@ Options:
   --etoro-environment [real|demo]
                                   Whether the real or the demo eToro account should be used; the key pair must be
                                   created for that account
-  --download-data                 Update the Lean configuration file to download data from the QuantConnect API, alias
-                                  for --data-provider-historical QuantConnect
-  --data-purchase-limit INTEGER   The maximum amount of QCC to spend on downloading data during the backtest when using
-                                  QuantConnect as historical data provider
   --release                       Compile C# projects in release configuration instead of debug
   --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
   --python-venv TEXT              The path of the python virtual environment to be used
@@ -322,527 +254,6 @@ Options:
 
 _See code: [lean/commands/build.py](lean/commands/build.py)_
 
-### `lean cloud backtest`
-
-Backtest a project in the cloud.
-
-```
-Usage: lean cloud backtest [OPTIONS] PROJECT
-
-  Backtest a project in the cloud.
-
-  PROJECT must be the name or id of the project to run a backtest for.
-
-  If the project that has to be backtested has been pulled to the local drive with `lean cloud pull` it is possible to
-  use the --push option to push local modifications to the cloud before running the backtest.
-
-Options:
-  --name TEXT                 The name of the backtest (a random one is generated if not specified)
-  --push                      Push local modifications to the cloud before running the backtest
-  --open                      Automatically open the results in the browser when the backtest is finished
-  --parameter <TEXT TEXT>...  Key-value pairs to pass as backtest parameters. Values can be string, int, or float.
-                              Example: --parameter symbol AAPL --parameter period 10 --parameter threshold 0.05
-  --verbose                   Enable debug logging
-  --help                      Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/backtest.py](lean/commands/cloud/backtest.py)_
-
-### `lean cloud live`
-
-Interact with the QuantConnect cloud live deployments.
-
-```
-Usage: lean cloud live [OPTIONS] COMMAND [ARGS]...
-
-  Interact with the QuantConnect cloud live deployments.
-
-Options:
-  --help  Show this message and exit.
-
-Commands:
-  broadcast  Broadcast a command to all running cloud live trading projects in an organization.
-  command    Send a command to a running cloud live trading project.
-  deploy     Start live trading for a project in the cloud.
-  liquidate  Stops live trading and liquidates existing positions for a certain project.
-  stop       Stops live trading for a certain project without liquidating existing positions.
-```
-
-### `lean cloud live broadcast`
-
-Broadcast a command to all running cloud live trading projects in an organization.
-
-```
-Usage: lean cloud live broadcast [OPTIONS]
-
-  Broadcast a command to all running cloud live trading projects in an organization.
-
-Options:
-  --data TEXT             The command to send, 'str' representation of a 'dict' e.g. "{ \"target\": \"BTCUSD\",
-                          \"$type\":\"MyCommand\" }"  [required]
-  --organization TEXT     The name or id of the organization to broadcast the command to, defaults to the organization
-                          of the current Lean CLI directory
-  --exclude-project TEXT  The name or id of the project to exclude from the broadcast, by default all projects are
-                          included
-  --verbose               Enable debug logging
-  --help                  Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/live/broadcast.py](lean/commands/cloud/live/broadcast.py)_
-
-### `lean cloud live command`
-
-Send a command to a running cloud live trading project.
-
-```
-Usage: lean cloud live command [OPTIONS] PROJECT
-
-  Send a command to a running cloud live trading project.
-
-Options:
-  --data TEXT  The command to send, 'str' representation of a 'dict' e.g. "{ \"target\": \"BTCUSD\",
-               \"$type\":\"MyCommand\" }"
-  --verbose    Enable debug logging
-  --help       Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/live/command.py](lean/commands/cloud/live/command.py)_
-
-### `lean cloud live deploy`
-
-Start live trading for a project in the cloud.
-
-```
-Usage: lean cloud live deploy [OPTIONS] PROJECT
-
-  Start live trading for a project in the cloud.
-
-  PROJECT must be the name or the id of the project to start live trading for.
-
-  By default an interactive wizard is shown letting you configure the deployment. If --brokerage is given the command
-  runs in non-interactive mode. In this mode the CLI does not prompt for input or confirmation. In non-interactive mode
-  the options specific to the given brokerage are required, as well as --node, --auto-restart, --notify-order-events and
-  --notify-insights.
-
-Options:
-  --brokerage [Paper Trading|Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|CharlesSchwab|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Webull|Public|ClearStreet|InteractiveBrokersFixBrokerage|eToro]
-                                  The brokerage to use
-  --data-provider-live [QuantConnect|Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|CharlesSchwab|Polygon|CoinApi|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|eToro]
-                                  The live data provider to use
-  --ib-user-name TEXT             Your Interactive Brokers username
-  --ib-account TEXT               Your Interactive Brokers account id
-  --ib-password TEXT              Your Interactive Brokers password
-  --ib-host TEXT                  External Interactive Brokers Gateway Host (Optional).
-  --ib-port TEXT                  External Interactive Brokers Gateway Port (Optional).
-  --ib-weekly-restart-utc-time TEXT
-                                  Weekly restart UTC time (hh:mm:ss). Each week on Sunday your algorithm is restarted at
-                                  this time, and will require 2FA verification. This is required by Interactive Brokers.
-                                  Use this option explicitly to override the default value. (Optional).
-  --ib-financial-advisors-group-filter TEXT
-                                  Use this field to filter data by a specific financial advisor group within your
-                                  Interactive Brokers account. Leave blank to include all groups. (Optional).
-  --tradier-account-id TEXT       Your Tradier account id
-  --tradier-access-token TEXT     Your Tradier access token
-  --tradier-environment [live|paper]
-                                  Whether the developer sandbox should be used
-  --oanda-account-id TEXT         Your OANDA account id
-  --oanda-access-token TEXT       Your OANDA API token
-  --oanda-environment [Practice|Trade]
-                                  The environment to run in, Practice for fxTrade Practice, Trade for fxTrade
-  --bitfinex-api-key TEXT         Your Bitfinex API key
-  --bitfinex-api-secret TEXT      Your Bitfinex API secret
-  --coinbase-api-name TEXT        Your Coinbase Advanced Trade API name from file.
-  --coinbase-api-private-key TEXT
-                                  Your Coinbase Advanced Trade API private key from file.
-  --binance-exchange-name [Binance|BinanceUS|Binance-USDM-Futures|Binance-COIN-Futures]
-                                  Binance exchange name [Binance, BinanceUS, Binance-USDM-Futures, Binance-COIN-Futures]
-  --binance-api-key TEXT          Your Binance API key
-  --binanceus-api-key TEXT        Your Binance API key
-  --binance-api-secret TEXT       Your Binance API secret
-  --binanceus-api-secret TEXT     Your Binance API secret
-  --binance-use-testnet [live|paper]
-                                  Whether the testnet should be used
-  --zerodha-api-key TEXT          Your Kite Connect API key
-  --zerodha-access-token TEXT     Your Kite Connect access token
-  --zerodha-product-type [mis|cnc|nrml]
-                                  MIS if you are targeting intraday products, CNC if you are targeting delivery
-                                  products, NRML if you are targeting carry forward products
-  --zerodha-trading-segment [equity|commodity]
-                                  EQUITY if you are trading equities on NSE or BSE, COMMODITY if you are trading
-                                  commodities on MCX
-  --zerodha-history-subscription [true|false]
-                                  Whether you have a history API subscription for Zerodha
-  --samco-client-id TEXT          Your Samco account Client ID
-  --samco-client-password TEXT    Your Samco account password
-  --samco-year-of-birth TEXT      Your year of birth (YYYY) registered with Samco
-  --samco-product-type [mis|cnc|nrml]
-                                  MIS if you are targeting intraday products, CNC if you are targeting delivery
-                                  products, NRML if you are targeting carry forward products
-  --samco-trading-segment [equity|commodity]
-                                  EQUITY if you are trading equities on NSE or BSE, COMMODITY if you are trading
-                                  commodities on MCX
-  --quant-bridge-server-auth-id TEXT
-                                  The Auth ID of the Quant Bridge server
-  --quant-bridge-environment [Production|Beta]
-                                  The environment to run in
-  --quant-bridge-server-host TEXT
-                                  The host of the SAPI server
-  --quant-bridge-server-port INTEGER
-                                  The port of the SAPI server
-  --quant-bridge-emsx-broker TEXT
-                                  The EMSX broker to use (Optional).
-  --quant-bridge-emsx-account TEXT
-                                  The EMSX account to use (Optional).
-  --quant-bridge-emsx-team TEXT   The EMSX team to receive order events from (Optional).
-  --quant-bridge-openfigi-api-key TEXT
-                                  The Open FIGI API key to use for mapping options
-  --tt-user-name TEXT             Your Trading Technologies username
-  --tt-session-password TEXT      Your Trading Technologies session password
-  --tt-account-name TEXT          Your Trading Technologies account name
-  --tt-rest-app-key TEXT          Your Trading Technologies REST app key
-  --tt-rest-app-secret TEXT       Your Trading Technologies REST app secret
-  --tt-rest-environment TEXT      The REST environment to run in
-  --tt-order-routing-sender-comp-id TEXT
-                                  The order routing sender comp id to use
-  --kraken-api-key TEXT           Your Kraken API key
-  --kraken-api-secret TEXT        Your Kraken API secret
-  --kraken-verification-tier [Starter|Intermediate|Pro]
-                                  Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
-  --bybit-api-key TEXT            Your Bybit API key
-  --bybit-api-secret TEXT         Your Bybit API secret
-  --bybit-vip-level [VIP0|VIP1|VIP2|VIP3|VIP4|VIP5|SupremeVIP|Pro1|Pro2|Pro3|Pro4|Pro5]
-                                  Your Bybit VIP Level
-  --bybit-use-testnet [live|paper|demo]
-                                  Whether the testnet should be used
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
-  --alpaca-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
-  --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
-  --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
-  --eze-user-name TEXT            Your Eze Brokers username
-  --eze-password TEXT             Your Eze Brokers password
-  --eze-trading-account TEXT      Format: BANK;BRANCH;CUSTOMER;DEPOSIT
-  --dydx-private-key-hex TEXT     Your dYdX API private key in hex format
-  --dydx-address TEXT             Your dYdX wallet address
-  --dydx-subaccount-number INTEGER
-                                  Your dYdX subaccount number
-  --dydx-environment [live|paper]
-                                  Whether the developer sandbox should be used
-  --webull-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --webull-app-key TEXT           Your Webull App Key
-  --webull-app-secret TEXT        Your Webull App Secret
-  --webull-account-id TEXT        Your Webull account id
-  --webull-use-2fa BOOLEAN        Whether two-factor authentication (2FA) should be used (Optional).
-  --public-secret-key TEXT        Your Public.com API secret key
-  --public-account-number TEXT    Your Public.com account number. Public lets you have more than one account, so this
-                                  picks which one to trade.
-  --clearstreet-access-token TEXT
-                                  Your Clear Street API access token
-  --clearstreet-account-id TEXT   Your Clear Street account id, the numeric id of the account the algorithm trades
-  --ib-fix-user-name TEXT         Your Interactive Brokers user name
-  --ib-fix-account TEXT           Your Interactive Brokers account id
-  --etoro-api-key TEXT            Your eToro API key
-  --etoro-user-key TEXT           Your eToro user key
-  --etoro-environment [real|demo]
-                                  Whether the real or the demo eToro account should be used; the key pair must be
-                                  created for that account
-  --polygon-api-key TEXT          Your Polygon.io API Key
-  --polygon-license-type [Individual|Business]
-                                  Select your Polygon.io subscription plan (Optional).
-  --coinapi-api-key TEXT          Your coinapi.io Api Key
-  --coinapi-product [Free|Startup|Streamer|Professional|Enterprise]
-                                  CoinApi pricing plan (https://www.coinapi.io/market-data-api/pricing)
-  --alpaca-api-key TEXT           Your Alpaca Api Key
-  --alpaca-api-secret TEXT        Your Alpaca Api Secret
-  --node TEXT                     The name or id of the live node to run on
-  --auto-restart BOOLEAN          Whether automatic algorithm restarting must be enabled
-  --notify-order-events BOOLEAN   Whether notifications must be sent for order events
-  --notify-insights BOOLEAN       Whether notifications must be sent for emitted insights
-  --notify-emails TEXT            A comma-separated list of 'email:subject' pairs configuring email-notifications. Wrap
-                                  a subject containing ',' in double quotes, e.g. 'a@x.com:"Fills, orders"'
-  --notify-webhooks TEXT          A comma-separated list of 'url:HEADER_1=VALUE_1:HEADER_2=VALUE_2:etc' pairs
-                                  configuring webhook-notifications. Wrap a url (with ',' or a ':' outside its scheme
-                                  and port) or a header (with ':' or ',') in double quotes, e.g.
-                                  '"https://x.com/hook?t=1:2":"Auth=Bearer a:b"'
-  --notify-sms TEXT               A comma-separated list of phone numbers configuring SMS-notifications
-  --notify-telegram TEXT          A comma-separated list of 'user/group Id:token(optional)' pairs configuring telegram-
-                                  notifications. Wrap a token containing ',' in double quotes
-  --live-cash-balance TEXT        A comma-separated list of currency:amount pairs of initial cash balance
-  --live-holdings TEXT            A comma-separated list of symbol:symbolId:quantity:averagePrice of initial portfolio
-                                  holdings
-  --push                          Push local modifications to the cloud before starting live trading
-  --open                          Automatically open the live results in the browser once the deployment starts
-  --show-secrets                  Show secrets as they are input
-  --no-browser                    Display OAuth URL without opening the browser
-  --verbose                       Enable debug logging
-  --help                          Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/live/deploy.py](lean/commands/cloud/live/deploy.py)_
-
-### `lean cloud live liquidate`
-
-Stops live trading and liquidates existing positions for a certain project.
-
-```
-Usage: lean cloud live liquidate [OPTIONS] PROJECT
-
-  Stops live trading and liquidates existing positions for a certain project.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/live/liquidate.py](lean/commands/cloud/live/liquidate.py)_
-
-### `lean cloud live stop`
-
-Stops live trading for a certain project without liquidating existing positions.
-
-```
-Usage: lean cloud live stop [OPTIONS] PROJECT
-
-  Stops live trading for a certain project without liquidating existing positions.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/live/stop.py](lean/commands/cloud/live/stop.py)_
-
-### `lean cloud object-store delete`
-
-Delete a value from the organization's cloud object store.
-
-```
-Usage: lean cloud object-store delete [OPTIONS] KEY
-
-  Delete a value from the organization's cloud object store.
-
-  :param key: The desired key name to delete.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/delete.py](lean/commands/cloud/object_store/delete.py)_
-
-### `lean cloud object-store get`
-
-Download an object store value to disk from the organization's cloud object store.
-
-```
-Usage: lean cloud object-store get [OPTIONS] [KEY]...
-
-  Download an object store value to disk from the organization's cloud object store.
-
-  :param key: The desired key to fetch, multiple can be provided.
-
-Options:
-  --destination-folder TEXT  The destination folder to download the object store values, if not provided will use to
-                             current directory
-  --verbose                  Enable debug logging
-  --help                     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/get.py](lean/commands/cloud/object_store/get.py)_
-
-### `lean cloud object-store list`
-
-List all values for the given root key in the organization's cloud object store.
-
-```
-Usage: lean cloud object-store list [OPTIONS] [KEY]
-
-  List all values for the given root key in the organization's cloud object store.
-
-  :param key: The desired root key to list.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/list.py](lean/commands/cloud/object_store/list.py)_
-
-### `lean cloud object-store ls`
-
-Alias for 'list'
-
-```
-Usage: lean cloud object-store ls [OPTIONS] [KEY]
-
-  List all values for the given root key in the organization's cloud object store.
-
-  :param key: The desired root key to list.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/ls.py](lean/commands/cloud/object_store/ls.py)_
-
-### `lean cloud object-store properties`
-
-Get a value properties from the organization's cloud object store.
-
-```
-Usage: lean cloud object-store properties [OPTIONS] KEY
-
-  Get a value properties from the organization's cloud object store.
-
-  :param key: The desired key to fetch the properties for.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/properties.py](lean/commands/cloud/object_store/properties.py)_
-
-### `lean cloud object-store set`
-
-Sets the data to the given key in the organization's cloud object store.
-
-```
-Usage: lean cloud object-store set [OPTIONS] KEY PATH
-
-  Sets the data to the given key in the organization's cloud object store.
-
-  :param key: The key to set the data to. :param path: Path to the file containing the object data.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/object_store/set.py](lean/commands/cloud/object_store/set.py)_
-
-### `lean cloud optimize`
-
-Optimize a project in the cloud.
-
-```
-Usage: lean cloud optimize [OPTIONS] PROJECT
-
-  Optimize a project in the cloud.
-
-  PROJECT must be the name or id of the project to optimize.
-
-  An interactive prompt will be shown to configure the optimizer. If --target is given the command runs in non-
-  interactive mode. In this mode the CLI does not prompt for input and the following options become required: --target,
-  --target-direction, --parameter, --node and --parallel-nodes.
-
-  In non-interactive mode the --parameter option can be provided multiple times to configure multiple parameters:
-  - --parameter <name> <min value> <max value> <step size>
-  - --parameter my-first-parameter 1 10 0.5 --parameter my-second-parameter 20 30 5
-
-  In non-interactive mode the --constraint option can be provided multiple times to configure multiple constraints:
-  - --constraint "<statistic> <operator> <value>"
-  - --constraint "Sharpe Ratio >= 0.5" --constraint "Drawdown < 0.25"
-
-  If the project that has to be optimized has been pulled to the local drive with `lean cloud pull` it is possible to
-  use the --push option to push local modifications to the cloud before running the optimization.
-
-Options:
-  --target TEXT                   The target statistic of the optimization
-  --target-direction [min|max]    Whether the target must be minimized or maximized
-  --parameter <TEXT FLOAT FLOAT FLOAT>...
-                                  The 'parameter min max step' pairs configuring the parameters to optimize
-  --constraint TEXT               The 'statistic operator value' pairs configuring the constraints of the optimization
-  --node [O2-8|O4-12|O8-16]       The node type to run the optimization on
-  --parallel-nodes INTEGER        The number of nodes that may be run in parallel
-  --name TEXT                     The name of the optimization (a random one is generated if not specified)
-  --push                          Push local modifications to the cloud before starting the optimization
-  --verbose                       Enable debug logging
-  --help                          Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/optimize.py](lean/commands/cloud/optimize.py)_
-
-### `lean cloud pull`
-
-Pull projects from QuantConnect to the local drive.
-
-```
-Usage: lean cloud pull [OPTIONS]
-
-  Pull projects from QuantConnect to the local drive.
-
-  This command overrides the content of local files with the content of their respective counterparts in the cloud.
-
-  This command will not delete local files for which there is no counterpart in the cloud.
-
-Options:
-  --project TEXT   Name or id of the project to pull (all cloud projects if not specified)
-  --pull-bootcamp  Pull Boot Camp projects (disabled by default)
-  --encrypt        Pull your cloud files and encrypt them before saving on your local drive
-  --decrypt        Pull your cloud files and decrypt them before saving on your local drive
-  --key FILE       Path to the encryption key to use
-  --verbose        Enable debug logging
-  --help           Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/pull.py](lean/commands/cloud/pull.py)_
-
-### `lean cloud push`
-
-Push local projects to QuantConnect.
-
-```
-Usage: lean cloud push [OPTIONS]
-
-  Push local projects to QuantConnect.
-
-  This command overrides the content of cloud files with the content of their respective local counterparts.
-
-  This command will delete cloud files which don't have a local counterpart.
-
-Options:
-  --project DIRECTORY  Path to the local project to push. If omitted inside a project directory, pushes only that
-                       project. Otherwise, pushes all local projects recursively under the current directory
-  --encrypt            Push your local files and encrypt them before saving on the cloud
-  --decrypt            Push your local files and decrypt them before saving on the cloud
-  --key FILE           Path to the encryption key to use
-  --force              Force push even if there's a lock conflict
-  --verbose            Enable debug logging
-  --help               Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/push.py](lean/commands/cloud/push.py)_
-
-### `lean cloud status`
-
-Show the live trading status of a project in the cloud.
-
-```
-Usage: lean cloud status [OPTIONS] PROJECT
-
-  Show the live trading status of a project in the cloud.
-
-  PROJECT must be the name or the id of the project to show the status for.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/cloud/status.py](lean/commands/cloud/status.py)_
-
 ### `lean config get`
 
 Get the current value of a configurable option.
@@ -851,9 +262,6 @@ Get the current value of a configurable option.
 Usage: lean config get [OPTIONS] KEY
 
   Get the current value of a configurable option.
-
-  Sensitive options like credentials cannot be retrieved this way for security reasons. Please open ~/.lean/credentials
-  if you want to see your currently stored credentials.
 
   Run `lean config list` to show all available options.
 
@@ -939,39 +347,15 @@ _See code: [lean/commands/create_project.py](lean/commands/create_project.py)_
 
 ### `lean data download`
 
-Purchase and download data directly from QuantConnect or download from supported data providers
+Download historical data with a third-party provider installed in the local LEAN image.
 
 ```
 Usage: lean data download [OPTIONS]
 
-  Purchase and download data directly from QuantConnect or download from supported data providers
-
-  1. Acquire Data from QuantConnect Datasets: Purchase and seamlessly download data directly from QuantConnect.
-
-  2. Streamlined Access from supported data providers:
-
-      - Choose your preferred historical data provider.
-
-      - Initiate hassle-free downloads from our supported providers.
-
-  We have 2 options:
-
-      - interactive (follow instruction in lean-cli)
-
-      - no interactive (write arguments in command line)
-
-  An interactive wizard will show to walk you through the process of selecting data, accepting the CLI API Access and
-  Data Agreement and payment. After this wizard the selected data will be downloaded automatically.
-
-  If --dataset is given the command runs in non-interactive mode. In this mode the CLI does not prompt for input or
-  confirmation but only halts when the agreement must be accepted. In non-interactive mode all options specific to the
-  selected dataset are required.
-
-  See the following url for the data that can be purchased and downloaded with this command:
-  https://www.quantconnect.com/datasets
+  Download historical data with a third-party provider installed in the local LEAN image.
 
 Options:
-  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|CharlesSchwab|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|QuantConnect|Local|Quant Bridge|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|Webull|Public|eToro]
+  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Quant Bridge|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   The name of the downloader data provider.
   --ib-user-name TEXT             Your Interactive Brokers username
   --ib-account TEXT               Your Interactive Brokers account id
@@ -1001,10 +385,6 @@ Options:
   --kraken-api-secret TEXT        Your Kraken API secret
   --kraken-verification-tier [Starter|Intermediate|Pro]
                                   Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
   --iqfeed-iqconnect TEXT         The path to the IQConnect binary
   --iqfeed-username TEXT          Your IQFeed username
   --iqfeed-password TEXT          Your IQFeed password
@@ -1039,14 +419,10 @@ Options:
                                   The Auth ID of the Quant Bridge server
   --bybit-api-key TEXT            Your Bybit API key
   --bybit-api-secret TEXT         Your Bybit API secret
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
   --alpaca-environment [live|paper]
                                   Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
+  --alpaca-api-key TEXT           Your Alpaca Api Key
+  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
   --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
   --eze-user-name TEXT            Your Eze Brokers username
@@ -1070,9 +446,6 @@ Options:
   --etoro-environment [real|demo]
                                   Whether the real or the demo eToro account should be used; the key pair must be
                                   created for that account
-  --dataset TEXT                  The name of the dataset to download non-interactively
-  --overwrite                     Overwrite existing local data
-  -y, --yes                       Automatically confirm payment confirmation prompts
   --data-type [Trade|Quote|Bulk|Universe|OpenInterest]
                                   Specify the type of historical data
   --resolution [Tick|Second|Minute|Hour|Daily]
@@ -1088,7 +461,6 @@ Options:
   --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
   --update                        Pull the LEAN engine image before running the Downloader Data Provider
   --no-update                     Use the local LEAN engine image instead of pulling the latest version
-  --project TEXT                  Name or id of the cloud project to use for brokerage OAuth authentication
   --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
   --verbose                       Enable debug logging
   --help                          Show this message and exit.
@@ -1201,9 +573,7 @@ Alias for 'project-delete'
 ```
 Usage: lean delete-project [OPTIONS] PROJECT
 
-  Delete a project locally and in the cloud if it exists.
-
-  The project is selected by name or cloud id.
+  Delete a local project by directory path.
 
 Options:
   --verbose  Enable debug logging
@@ -1239,7 +609,6 @@ Usage: lean init [OPTIONS]
   Scaffold a Lean configuration file and data directory.
 
 Options:
-  --organization TEXT             The name or id of the organization the Lean CLI will be scaffolded for
   -l, --language [python|csharp]  The default language to use for new projects
   --verbose                       Enable debug logging
   --help                          Show this message and exit.
@@ -1432,18 +801,19 @@ Usage: lean live deploy [OPTIONS] PROJECT
   also be given. The Lean config is used as fallback when a brokerage/live data provider-specific option hasn't been
   passed in. If a required option is not given and cannot be found in the Lean config the command aborts.
 
-  By default the official LEAN engine image is used. You can override this using the --image option. Alternatively you
-  can set the default engine image for all commands using `lean config set engine-image <image>`.
+  Brokerage and feed plugins must already be installed in the image. By default the official LEAN engine image is used.
+  You can override this using the --image option. Alternatively you can set the default engine image for all commands
+  using `lean config set engine-image <image>`.
 
 Options:
   --environment TEXT              The environment to use
   --output DIRECTORY              Directory to store results in (defaults to PROJECT/live/TIMESTAMP)
   -d, --detach                    Run the live deployment in a detached Docker container and return immediately
-  --brokerage [Paper Trading|Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|CharlesSchwab|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Webull|Public|ClearStreet|eToro]
+  --brokerage [Paper Trading|Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|Bybit|Alpaca|Eze|dYdX|Webull|Public|ClearStreet|eToro]
                                   The brokerage to use
-  --data-provider-live [Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|CharlesSchwab|IQFeed|Polygon|CoinApi|ThetaData|Custom data only|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|eToro]
+  --data-provider-live [Interactive Brokers|Tradier|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Zerodha|Samco|Quant Bridge|Trading Technologies|Kraken|IQFeed|Polygon|CoinApi|ThetaData|Custom data only|Bybit|Alpaca|Eze|dYdX|Databento|eToro]
                                   The live data provider to use
-  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|CharlesSchwab|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|QuantConnect|Local|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|Webull|Public|eToro]
+  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Local|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   Update the Lean configuration file to retrieve data from the given historical provider
   --ib-user-name TEXT             Your Interactive Brokers username
   --ib-account TEXT               Your Interactive Brokers account id
@@ -1537,24 +907,16 @@ Options:
   --kraken-api-secret TEXT        Your Kraken API secret
   --kraken-verification-tier [Starter|Intermediate|Pro]
                                   Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
   --bybit-api-key TEXT            Your Bybit API key
   --bybit-api-secret TEXT         Your Bybit API secret
   --bybit-vip-level [VIP0|VIP1|VIP2|VIP3|VIP4|VIP5|SupremeVIP|Pro1|Pro2|Pro3|Pro4|Pro5]
                                   Your Bybit VIP Level
   --bybit-use-testnet [live|paper|demo]
                                   Whether the testnet should be used
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
   --alpaca-environment [live|paper]
                                   Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
+  --alpaca-api-key TEXT           Your Alpaca Api Key
+  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
   --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
   --eze-user-name TEXT            Your Eze Brokers username
@@ -1586,9 +948,6 @@ Options:
   --ib-enable-delayed-streaming-data BOOLEAN
                                   Whether delayed data may be used when your algorithm subscribes to a security you
                                   don't have a market data subscription for (Optional).
-  --charles-schwab-enable-delayed-streaming-data BOOLEAN
-                                  Whether delayed data may be used when your algorithm subscribes to a security you
-                                  don't have a market data subscription for (Optional).
   --iqfeed-iqconnect TEXT         The path to the IQConnect binary
   --iqfeed-username TEXT          Your IQFeed username
   --iqfeed-password TEXT          Your IQFeed password
@@ -1604,11 +963,6 @@ Options:
   --thetadata-rest-url TEXT       The ThetaData host address (Optional).
   --thetadata-subscription-plan [Free|Value|Standard|Pro]
                                   Your ThetaData subscription price plan
-  --trade-station-enable-delayed-streaming-data BOOLEAN
-                                  Whether delayed data may be used when your algorithm subscribes to a security you
-                                  don't have a market data subscription for (Optional).
-  --alpaca-api-key TEXT           Your Alpaca Api Key
-  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --databento-api-key TEXT        Your Databento.com API Key
   --factset-auth-config-file FILE
                                   The path to the FactSet authentication configuration file
@@ -1626,7 +980,6 @@ Options:
   --extra-docker-config TEXT      Extra docker configuration as a JSON string. For more information https://docker-
                                   py.readthedocs.io/en/stable/containers.html
   --no-update                     Use the local LEAN engine image instead of pulling the latest version
-  --no-browser                    Display OAuth URL without opening the browser
   --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
   --verbose                       Enable debug logging
   --help                          Show this message and exit.
@@ -1717,45 +1070,6 @@ Options:
 ```
 
 _See code: [lean/commands/live/update_order.py](lean/commands/live/update_order.py)_
-
-### `lean login`
-
-Log in with a QuantConnect account.
-
-```
-Usage: lean login [OPTIONS]
-
-  Log in with a QuantConnect account.
-
-  If user id or API token is not provided an interactive prompt will show.
-
-  Credentials are stored in ~/.lean/credentials and are removed upon running `lean logout`.
-
-Options:
-  -u, --user-id TEXT    QuantConnect user id
-  -t, --api-token TEXT  QuantConnect API token
-  --show-secrets        Show secrets as they are input
-  --verbose             Enable debug logging
-  --help                Show this message and exit.
-```
-
-_See code: [lean/commands/login.py](lean/commands/login.py)_
-
-### `lean logout`
-
-Log out and remove stored credentials.
-
-```
-Usage: lean logout [OPTIONS]
-
-  Log out and remove stored credentials.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/logout.py](lean/commands/logout.py)_
 
 ### `lean logs`
 
@@ -1921,12 +1235,8 @@ Options:
   --parameter <TEXT FLOAT FLOAT FLOAT>...
                                   The 'parameter min max step' pairs configuring the parameters to optimize
   --constraint TEXT               The 'statistic operator value' pairs configuring the constraints of the optimization
-  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|CharlesSchwab|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|QuantConnect|Local|Quant Bridge|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|Webull|Public|eToro]
+  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Local|Quant Bridge|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   Update the Lean configuration file to retrieve data from the given historical provider
-  --download-data                 Update the Lean configuration file to download data from the QuantConnect API, alias
-                                  for --data-provider-historical QuantConnect
-  --data-purchase-limit INTEGER   The maximum amount of QCC to spend on downloading data during the backtest when using
-                                  QuantConnect as historical data provider
   --release                       Compile C# projects in release configuration instead of debug
   --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
   --update                        Pull the LEAN engine image before running the optimizer
@@ -1964,10 +1274,6 @@ Options:
   --kraken-api-secret TEXT        Your Kraken API secret
   --kraken-verification-tier [Starter|Intermediate|Pro]
                                   Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
   --iqfeed-iqconnect TEXT         The path to the IQConnect binary
   --iqfeed-username TEXT          Your IQFeed username
   --iqfeed-password TEXT          Your IQFeed password
@@ -2002,14 +1308,10 @@ Options:
                                   The Auth ID of the Quant Bridge server
   --bybit-api-key TEXT            Your Bybit API key
   --bybit-api-secret TEXT         Your Bybit API secret
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
   --alpaca-environment [live|paper]
                                   Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
+  --alpaca-api-key TEXT           Your Alpaca Api Key
+  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
   --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
   --eze-user-name TEXT            Your Eze Brokers username
@@ -2040,80 +1342,6 @@ Options:
 
 _See code: [lean/commands/optimize.py](lean/commands/optimize.py)_
 
-### `lean private-cloud add-compute`
-
-Add private cloud compute
-
-```
-Usage: lean private-cloud add-compute [OPTIONS]
-
-  Add private cloud compute
-
-Options:
-  --token TEXT                    The master server token
-  --master-domain, --master-ip TEXT
-                                  The master server domain
-  --master-port INTEGER           The master server port
-  --slave-domain, --slave-ip TEXT
-                                  The slave server domain
-  --update                        Pull the latest image before starting
-  --no-update                     Do not update to the latest version
-  --compute TEXT                  Compute configuration to use
-  --extra-docker-config TEXT      Extra docker configuration as a JSON string
-  --stop                          Stop any existing deployment
-  --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
-  --verbose                       Enable debug logging
-  --help                          Show this message and exit.
-```
-
-_See code: [lean/commands/private_cloud/add_compute.py](lean/commands/private_cloud/add_compute.py)_
-
-### `lean private-cloud start`
-
-Start a new private cloud
-
-```
-Usage: lean private-cloud start [OPTIONS]
-
-  Start a new private cloud
-
-Options:
-  --master                        Run in master mode
-  --slave                         Run in slave mode
-  --token TEXT                    The master server token
-  --master-domain, --master-ip TEXT
-                                  The master server domain
-  --master-port INTEGER           The master server port
-  --slave-domain, --slave-ip TEXT
-                                  The slave server domain
-  --update                        Pull the latest image before starting
-  --no-update                     Do not update to the latest version
-  --compute TEXT                  Compute configuration to use
-  --extra-docker-config TEXT      Extra docker configuration as a JSON string
-  --stop                          Stop any existing deployment
-  --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
-  --verbose                       Enable debug logging
-  --help                          Show this message and exit.
-```
-
-_See code: [lean/commands/private_cloud/start.py](lean/commands/private_cloud/start.py)_
-
-### `lean private-cloud stop`
-
-Stops a running private cloud
-
-```
-Usage: lean private-cloud stop [OPTIONS]
-
-  Stops a running private cloud
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/private_cloud/stop.py](lean/commands/private_cloud/stop.py)_
-
 ### `lean project-create`
 
 Create a new project containing starter code.
@@ -2137,14 +1365,12 @@ _See code: [lean/commands/project_create.py](lean/commands/project_create.py)_
 
 ### `lean project-delete`
 
-Delete a project locally and in the cloud if it exists.
+Delete a local project by directory path.
 
 ```
 Usage: lean project-delete [OPTIONS] PROJECT
 
-  Delete a project locally and in the cloud if it exists.
-
-  The project is selected by name or cloud id.
+  Delete a local project by directory path.
 
 Options:
   --verbose  Enable debug logging
@@ -2211,7 +1437,7 @@ Usage: lean research [OPTIONS] PROJECT
 
 Options:
   --port INTEGER                  The port to run Jupyter Lab on (defaults to 8888)
-  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|CharlesSchwab|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|QuantConnect|Local|Quant Bridge|Bybit|TradeStation|Alpaca|Tastytrade|Eze|dYdX|Databento|Webull|Public|eToro]
+  --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Local|Quant Bridge|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   Update the Lean configuration file to retrieve data from the given historical provider
   --ib-user-name TEXT             Your Interactive Brokers username
   --ib-account TEXT               Your Interactive Brokers account id
@@ -2241,10 +1467,6 @@ Options:
   --kraken-api-secret TEXT        Your Kraken API secret
   --kraken-verification-tier [Starter|Intermediate|Pro]
                                   Your Kraken Verification Tier
-  --charles-schwab-user-name TEXT
-                                  Your Charles Schwab login ID
-  --charles-schwab-account-number TEXT
-                                  The CharlesSchwab account number
   --iqfeed-iqconnect TEXT         The path to the IQConnect binary
   --iqfeed-username TEXT          Your IQFeed username
   --iqfeed-password TEXT          Your IQFeed password
@@ -2279,14 +1501,10 @@ Options:
                                   The Auth ID of the Quant Bridge server
   --bybit-api-key TEXT            Your Bybit API key
   --bybit-api-secret TEXT         Your Bybit API secret
-  --trade-station-environment [live|paper]
-                                  Whether Live or Paper environment should be used
-  --trade-station-account-id TEXT
-                                  The TradeStation account Id
   --alpaca-environment [live|paper]
                                   Whether Live or Paper environment should be used
-  --tastytrade-account-number TEXT
-                                  The Tastytrade account number
+  --alpaca-api-key TEXT           Your Alpaca Api Key
+  --alpaca-api-secret TEXT        Your Alpaca Api Secret
   --eze-domain TEXT               Examples (broker provided): LIGHTSPEED, LIGHTSPEEDDELAY
   --eze-locale TEXT               Examples (broker provided): GLOBAL, AMERICAS, LIVE, DELAYED
   --eze-user-name TEXT            Your Eze Brokers username
@@ -2310,10 +1528,6 @@ Options:
   --etoro-environment [real|demo]
                                   Whether the real or the demo eToro account should be used; the key pair must be
                                   created for that account
-  --download-data                 Update the Lean configuration file to download data from the QuantConnect API, alias
-                                  for --data-provider-historical QuantConnect
-  --data-purchase-limit INTEGER   The maximum amount of QCC to spend on downloading data during the research session
-                                  when using QuantConnect as historical data provider
   -d, --detach                    Run Jupyter Lab in a detached Docker container and return immediately
   --no-open                       Don't open the Jupyter Lab environment in the browser after starting it
   --image TEXT                    The LEAN research image to use (defaults to quantconnect/research:latest)
@@ -2346,31 +1560,15 @@ Options:
 ```
 
 _See code: [lean/commands/ui.py](lean/commands/ui.py)_
-
-### `lean whoami`
-
-Display who is logged in.
-
-```
-Usage: lean whoami [OPTIONS]
-
-  Display who is logged in.
-
-Options:
-  --verbose  Enable debug logging
-  --help     Show this message and exit.
-```
-
-_See code: [lean/commands/whoami.py](lean/commands/whoami.py)_
 <!-- commands end -->
 
 ## Development
 
-To work on the Lean CLI, clone the repository, enter an environment containing Python 3.7+ and run `pip install -r requirements.txt`. This command will install the required dependencies and installs the CLI in editable mode. This means you'll be able to edit the code and immediately see the results the next time you run `lean`.
+To work on the Lean CLI, clone the repository, enter an environment containing Python 3.9+ and run `pip install -r requirements.txt`. This command will install the required dependencies and installs the CLI in editable mode. This means you'll be able to edit the code and immediately see the results the next time you run `lean`.
 
 If you need to add dependencies, first update `setup.py` (if it is a production dependency) or `requirements.txt` (if it is a development dependency) and then re-run `pip install -r requirements.txt`.
 
-The automated tests can be ran by running `pytest`. The filesystem and HTTP requests are mocked when running tests to make sure they run in an isolated environment.
+Run `python -m pytest` for the test suite. To also exercise real Docker and public downloads, run `LEAN_DOCKER_TESTS=1 python -m pytest tests/test_cli.py`.
 
 Can build the lean CLI by running `python setup.py sdist bdist_wheel` from the root of the project and to install it `pip install --force-reinstall dist/lean-dev-py3-none-any.whl`. To update the commands reference part of the readme run `python scripts/readme.py` from the root of the project, after installing the new version.
 
