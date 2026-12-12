@@ -15,11 +15,9 @@ from click import prompt, confirm
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
-from lean.components.api.api_client import APIClient
+from typing import Any, Dict, List, Optional
 from lean.components.config.output_config_manager import get_output_directory_timestamp
 from lean.components.util.logger import Logger
-from lean.models.errors import RequestFailedError
 from lean.models.json_module import LiveInitialStateInput, JsonModule
 from collections import UserDict
 
@@ -57,34 +55,14 @@ def _get_local_deployment_time(directory: Path) -> Optional[datetime]:
     return datetime.fromtimestamp(max(f.stat().st_mtime for f in result_files), tz=timezone.utc)
 
 
-def _get_last_portfolio(api_client: APIClient, project_id: str, project: Optional[Union[str, Path]]) -> List[Dict[str, Any]]:
+def _get_last_portfolio(project: Path) -> Optional[Dict[str, Any]]:
     from json import loads
     from lean.container import container
 
-    cloud_last_time = datetime.min.replace(tzinfo=timezone.utc)
-
-    if project_id:
-        try:
-            cloud_deployment = api_client.get("live/read", {"projectId": project_id})
-            if cloud_deployment["success"] and cloud_deployment["status"] != "Undefined":
-                if cloud_deployment["stopped"] is not None:
-                    cloud_last_time = datetime.strptime(cloud_deployment["stopped"], "%Y-%m-%d %H:%M:%S")
-                else:
-                    cloud_last_time = datetime.strptime(cloud_deployment["launched"], "%Y-%m-%d %H:%M:%S")
-        except RequestFailedError as e:
-            if "No live deployment found" not in str(e):
-                raise
-
-    cloud_last_time = datetime(cloud_last_time.year, cloud_last_time.month,
-                               cloud_last_time.day, cloud_last_time.hour,
-                               cloud_last_time.minute,
-                               cloud_last_time.second,
-                               tzinfo=timezone.utc)
-
     local_last_time = datetime.min.replace(tzinfo=timezone.utc)
     latest_local_deployment = None
-    live_deployment_path = Path(project) / "live" if project is not None else None
-    if live_deployment_path is not None and live_deployment_path.is_dir():
+    live_deployment_path = project / "live"
+    if live_deployment_path.is_dir():
         for entry in live_deployment_path.iterdir():
             deployment_time = _get_local_deployment_time(entry)
             if deployment_time is None:
@@ -93,27 +71,19 @@ def _get_last_portfolio(api_client: APIClient, project_id: str, project: Optiona
                 local_last_time = deployment_time
                 latest_local_deployment = entry
 
-    if cloud_last_time > local_last_time:
-        last_state = api_client.get("live/portfolio/read", {"projectId": project_id})
-        previous_portfolio_state = last_state["portfolio"]
-    elif latest_local_deployment is not None and local_last_time > cloud_last_time:
-        previous_state_file = get_latest_result_json_file(latest_local_deployment, True)
-        if not previous_state_file:
-            return None
-        previous_portfolio_state = {x.lower(): y for x, y in loads(open(previous_state_file, "r", encoding="utf-8").read()).items()}
-    else:
+    if latest_local_deployment is None:
         return None
+    previous_state_file = get_latest_result_json_file(latest_local_deployment, True)
+    if not previous_state_file:
+        return None
+    state = loads(Path(previous_state_file).read_text(encoding="utf-8"))
+    return {key.lower(): value for key, value in state.items()}
 
-    return previous_portfolio_state
 
+def get_last_portfolio_cash_holdings(brokerage_instance: JsonModule, project: Path):
+    """Obtain the portfolio state from the latest local live deployment.
 
-def get_last_portfolio_cash_holdings(api_client: APIClient, brokerage_instance: JsonModule, project_id: int,
-                                     project: Optional[Union[str, Path]]):
-    """Interactively obtain the portfolio state from the latest live deployment (both cloud/local)
-
-    :param api_client: the api instance
     :param brokerage_instance: the brokerage
-    :param project_id: the cloud id of the project
     :param project: the local project directory, if available
     :return: the options of initial cash/holdings setting, and the latest portfolio cash/holdings from the last deployment
     """
@@ -126,7 +96,7 @@ def get_last_portfolio_cash_holdings(api_client: APIClient, brokerage_instance: 
     container.logger.debug(f'cash_balance_option: {cash_balance_option}')
     container.logger.debug(f'holdings_option: {holdings_option}')
     if cash_balance_option != LiveInitialStateInput.NotSupported or holdings_option != LiveInitialStateInput.NotSupported:
-        last_portfolio = _get_last_portfolio(api_client, project_id, project)
+        last_portfolio = _get_last_portfolio(project)
         if last_portfolio is not None:
             if "cash" in last_portfolio:
                 for key, value in last_portfolio["cash"].items():

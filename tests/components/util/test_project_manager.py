@@ -12,7 +12,6 @@
 # limitations under the License.
 
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Any
 from unittest import mock
@@ -26,9 +25,9 @@ from lean.components.config.storage import Storage
 from lean.components.util.project_manager import ProjectManager
 from lean.components.util.xml_manager import XMLManager
 from lean.container import container
-from lean.models.api import QCLanguage, QCProjectLibrary
+from lean.models.api import QCLanguage
 from tests.conftest import initialize_container
-from tests.test_helpers import create_fake_lean_cli_directory, create_api_project
+from tests.test_helpers import create_fake_lean_cli_directory
 
 
 def _create_project_manager() -> ProjectManager:
@@ -101,49 +100,6 @@ def test_get_project_by_id_raises_error_when_no_project_with_given_id_exists() -
 
     with pytest.raises(Exception):
         project_manager.get_project_by_id(max(python_project_id, csharp_project_id) + 1)
-
-
-def test_try_get_project_path_by_cloud_id_returns_project_and_preserves_configs_it_cannot_parse() -> None:
-    create_fake_lean_cli_directory()
-    other_config_path = Path.cwd() / "Other App" / "config.json"
-    other_config_content = '{\n// application setting\n"setting": "keep"\n}'
-    other_config_path.parent.mkdir()
-    other_config_path.write_text(other_config_content)
-
-    project_dir = Path.cwd() / "Nested" / "Renamed Project"
-    project_dir.parent.mkdir()
-    (Path.cwd() / "Python Project").rename(project_dir)
-    ProjectConfigManager(XMLManager()).get_project_config(project_dir).set("cloud-id", 20)
-
-    project_manager = _create_project_manager()
-
-    assert project_manager.try_get_project_path_by_cloud_id(20) == project_dir
-    assert not project_manager.try_get_project_path_by_cloud_id(21)
-    assert other_config_path.read_text() == other_config_content
-
-
-@pytest.mark.parametrize("path,expected_path", [("Old Project/key.txt", "New Project/key.txt"),
-                                                ("Old Project/keys/key.txt", "New Project/keys/key.txt"),
-                                                ("Old Project", "New Project"),
-                                                ("key.txt", "key.txt"),
-                                                ("Old Project 2/key.txt", "Old Project 2/key.txt")])
-def test_get_path_after_project_rename_moves_only_paths_inside_the_project(path: str, expected_path: str) -> None:
-    project_manager = _create_project_manager()
-
-    old_project_path = Path.cwd() / "Old Project"
-    new_project_path = Path.cwd() / "New Project"
-
-    assert project_manager.get_path_after_project_rename(Path.cwd() / path, old_project_path, new_project_path) == Path.cwd() / expected_path
-
-
-def test_get_path_after_project_rename_resolves_relative_paths_from_the_current_directory() -> None:
-    project_manager = _create_project_manager()
-
-    old_project_path = Path.cwd() / "Old Project"
-    new_project_path = Path.cwd() / "New Project"
-
-    assert project_manager.get_path_after_project_rename(Path("Old Project/key.txt"), old_project_path, new_project_path) == new_project_path / "key.txt"
-    assert project_manager.get_path_after_project_rename(Path("key.txt"), old_project_path, new_project_path) == Path("key.txt")
 
 
 def test_get_source_files_returns_all_source_files() -> None:
@@ -236,20 +192,6 @@ def test_get_source_files_ignores_conda_virtual_environment(directory: str) -> N
     files_to_sync = project_manager.get_source_files(project_path)
 
     assert files_to_sync == [main_file]
-
-def test_update_last_modified_time_updates_file_properties() -> None:
-    local_file = Path.cwd() / "file.txt"
-    local_file.touch()
-
-    new_timestamp = datetime(2020, 1, 1, 1, 1, 1)
-
-    project_manager = _create_project_manager()
-    project_manager.update_last_modified_time(local_file, new_timestamp)
-
-    timestamp = local_file.stat().st_mtime_ns / 1e9
-    timestamp = datetime.fromtimestamp(timestamp)
-    assert timestamp.astimezone(tz=timezone.utc).replace(tzinfo=None) == new_timestamp
-
 
 def test_copy_code_copies_source_files_to_output_directory() -> None:
     project_path = Path.cwd() / "My Project"
@@ -685,56 +627,3 @@ def test_get_project_libraries() -> None:
     assert len(libraries) == 2
     assert python_library_dir in libraries
     assert csharp_library_dir in libraries
-
-
-def test_get_cloud_projects_libraries_filters_libraries_that_cannot_be_accessed() -> None:
-    cloud_projects = [create_api_project(i, f"Project{i}") for i in range(1, 16)]
-    cloud_libraries = [create_api_project(i, f"Library/Library{i}") for i in range(1, 16)]
-
-    projects = cloud_projects[:3]
-    own_project_libraries = []
-    collab_libraries = []
-
-    for i, project in enumerate(projects):
-        start = 3 * i
-        own_project_libs = cloud_libraries[start:start + 3]
-        own_libraries = [QCProjectLibrary(projectId=library.projectId,
-                                          libraryName=library.name,
-                                          ownerName="Owner",
-                                          access=True)
-                         for library in own_project_libs]
-        project.libraries.extend(own_libraries)
-        own_project_libraries.extend(own_project_libs)
-
-        collab_libs = [QCProjectLibrary(projectId=1000 + start + j,
-                                        libraryName=f"Library/Library{1000 + start + j}",
-                                        ownerName="Another Owner",
-                                        access=False)
-                       for j in range(3)]
-        project.libraries.extend(collab_libs)
-        collab_libraries.extend(collab_libs)
-
-    cloud_projects.extend(cloud_libraries)
-
-    project_manager = _create_project_manager()
-    libraries, libraries_not_found = project_manager.get_cloud_projects_libraries(cloud_projects, projects)
-
-    assert _lists_are_equal(libraries, own_project_libraries)
-    assert _lists_are_equal(libraries_not_found, collab_libraries)
-
-
-@pytest.mark.parametrize("cloud_name,expected_name", [(":/Strategy", "_/Strategy"),
-                                                      ("Folder/ /Strategy", "Folder/_/Strategy"),
-                                                      ("../Strategy", "_/Strategy"),
-                                                      ("::", "_"),
-                                                      ("/Strategy", "Strategy"),
-                                                      ("Folder/Strategy/", "Folder/Strategy"),
-                                                      ("", "_"),
-                                                      ("///", "_")])
-def test_get_local_project_path_stays_inside_workspace_when_a_component_sanitizes_to_nothing(cloud_name: str,
-                                                                                             expected_name: str) -> None:
-    project_manager = _create_project_manager()
-
-    local_path = project_manager.get_local_project_path(cloud_name, cloud_id=1)
-
-    assert local_path == Path.cwd() / expected_name

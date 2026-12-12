@@ -11,32 +11,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import json
 import os
 import re
 import shutil
 import subprocess
-import tempfile
 import uuid
-from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
 import pytest
-
-from lean.components.api.api_client import APIClient
-from lean.components.util.http_client import HTTPClient
-from lean.components.util.logger import Logger
-
-# These tests require a QuantConnect user id and API token
-# The credentials can also be provided using the QC_USER_ID and QC_API_TOKEN environment variables
-
-# The tests in this file call the CLI itself to verify it works as expected
-# Be aware that these tests change the global CLI configuration on this system
-
-USER_ID = ""
-API_TOKEN = ""
-ORGANIZATION_ID = ""
 
 
 @pytest.fixture(autouse=True)
@@ -49,31 +32,6 @@ def fake_filesystem() -> None:
 def requests_mock() -> None:
     """A pytest fixture which disables the mocking of HTTP requests for the tests in this file."""
     return
-
-
-@pytest.fixture(autouse=True)
-def clear_global_config() -> None:
-    """A pytest fixture which clears global configuration before running the tests and restores it afterwards."""
-    global_config_path = Path("~/.lean").expanduser()
-    global_config_files = [global_config_path / file for file in ["config", "credentials"]]
-
-    for global_config_file in global_config_files:
-        if global_config_file.is_file():
-            backup_file = global_config_file.parent / f"{global_config_file.name}.bak"
-            if backup_file.is_file():
-                backup_file.unlink()
-
-            global_config_file.rename(backup_file)
-
-    yield None
-
-    for global_config_file in global_config_files:
-        if global_config_file.is_file():
-            global_config_file.unlink()
-
-        backup_file = global_config_file.parent / f"{global_config_file.name}.bak"
-        if backup_file.is_file():
-            backup_file.rename(global_config_file)
 
 
 def run_command(args: List[str],
@@ -116,42 +74,21 @@ def run_command(args: List[str],
     return output
 
 
-def test_cli() -> None:
+@pytest.mark.skipif(os.environ.get("LEAN_DOCKER_TESTS") != "1", reason="Set LEAN_DOCKER_TESTS=1 for Docker integration")
+def test_cli(tmp_path, monkeypatch) -> None:
     """Tests the CLI by actually calling it like a real user would do.
 
     Unlike "normal" tests, this file only contains a single test method which steps through all commands.
     This is done on purpose to make the test as close to what real users do as possible.
     """
-    user_id = USER_ID or os.environ.get("QC_USER_ID", "")
-    api_token = API_TOKEN or os.environ.get("QC_API_TOKEN", "")
-    organization_id = ORGANIZATION_ID or os.environ.get("QC_ORGANIZATION_ID", "")
-
-    if user_id == "" or api_token == "" or organization_id == "":
-        pytest.skip("API credentials not specified")
-
-    credentials_path = Path("~/.lean").expanduser() / "credentials"
-
-    # Create an empty directory to perform tests in
-    test_dir = Path(tempfile.mkdtemp())
-
-    # We use project names suffixed by a timestamp to prevent conflicts when we synchronize with the cloud
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    python_project_name = f"Python Project {timestamp}"
-    csharp_project_name = f"CSharp Project {timestamp}"
-
-    # Log in
-    run_command(["lean", "login", "--user-id", user_id, "--api-token", api_token])
-    assert credentials_path.exists()
-    assert json.loads(credentials_path.read_text(encoding="utf-8")) == {
-        "user-id": user_id,
-        "api-token": api_token
-    }
-
-    # Check that we are logged in
-    run_command(["lean", "whoami"])
+    monkeypatch.setenv("HOME", str(tmp_path))
+    test_dir = tmp_path / "workspace"
+    test_dir.mkdir()
+    python_project_name = "Python Project"
+    csharp_project_name = "CSharp Project"
 
     # Download sample data and LEAN configuration file
-    run_command(["lean", "init", "--organization", organization_id], cwd=test_dir, input=["python"])
+    run_command(["lean", "init"], cwd=test_dir, input=["python"])
     assert (test_dir / "data").is_dir()
     assert (test_dir / "lean.json").is_file()
 
@@ -280,42 +217,4 @@ def test_cli() -> None:
     assert (test_dir / "python.html").is_file()
     assert (test_dir / "csharp.html").is_file()
 
-    # Copy over algorithms containing a SPY buy-and-hold strategy without custom libraries
-    shutil.copy(fixtures_dir / "cloud" / "main.py", python_project_dir / "main.py")
-    shutil.copy(fixtures_dir / "cloud" / "Main.cs", csharp_project_dir / "Main.cs")
-
-    # Push projects to the cloud
-    run_command(["lean", "cloud", "push", "--project", python_project_name], cwd=test_dir)
-    run_command(["lean", "cloud", "push", "--project", csharp_project_name], cwd=test_dir)
-
-    # Remove some files and see if we can successfully pull them from the cloud
-    (python_project_dir / "main.py").unlink()
-    (csharp_project_dir / "Main.cs").unlink()
-
-    # Pull projects from the cloud
-    run_command(["lean", "cloud", "pull", "--project", python_project_name], cwd=test_dir)
-    run_command(["lean", "cloud", "pull", "--project", csharp_project_name], cwd=test_dir)
-
-    # Ensure deleted files have been pulled
-    (python_project_dir / "main.py").is_file()
-    (csharp_project_dir / "Main.cs").is_file()
-
-    # Run Python backtest in the cloud
-    # Cloud backtests depend on the cloud queue and compile times, so we use a larger timeout to avoid spurious failures
-    run_command(["lean", "cloud", "backtest", python_project_name], cwd=test_dir, timeout=600)
-
-    # Run C# backtest in the cloud
-    run_command(["lean", "cloud", "backtest", csharp_project_name], cwd=test_dir, timeout=600)
-
-    # Log out
-    run_command(["lean", "logout"])
-    assert not credentials_path.exists()
-
-    # Delete the test directory that we used
-    shutil.rmtree(test_dir, ignore_errors=True)
-
-    # Delete the cloud projects that we used
-    api_client = APIClient(Logger(), HTTPClient(Logger()), user_id, api_token)
-    cloud_projects = api_client.projects.get_all(organization_id)
-    api_client.projects.delete(next(p.projectId for p in cloud_projects if p.name == python_project_name))
-    api_client.projects.delete(next(p.projectId for p in cloud_projects if p.name == csharp_project_name))
+    assert not (tmp_path / ".lean" / "credentials").exists()

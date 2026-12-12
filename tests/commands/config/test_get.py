@@ -38,8 +38,7 @@ def test_config_get_aborts_when_option_has_no_value() -> None:
     assert result.exit_code != 0
 
 
-def test_config_get_aborts_when_option_is_sensitive() -> None:
-    container.cli_config_manager.user_id.set_value("123")
+def test_config_get_rejects_removed_user_id() -> None:
 
     result = CliRunner().invoke(lean, ["config", "get", "user-id"])
 

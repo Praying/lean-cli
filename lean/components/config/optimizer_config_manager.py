@@ -13,51 +13,13 @@
 
 from typing import List, Tuple
 
-from click import prompt, confirm, FLOAT, FloatRange, IntRange
+from click import prompt, confirm, FLOAT, FloatRange
 
 from lean.components.util.logger import Logger
 from lean.models.api import QCParameter
 from lean.models.logger import Option
 from lean.models.optimizer import (OptimizationConstraint, OptimizationConstraintOperator, OptimizationExtremum,
                                    OptimizationParameter, OptimizationTarget)
-from lean.models.pydantic import WrappedBaseModel
-
-
-class NodeType(WrappedBaseModel):
-    name: str
-    ram: int
-    cores: int
-    price: float
-    min_nodes: int
-    max_nodes: int
-    default_nodes: int
-
-
-# The nodes that are available in the cloud
-# Copied from ViewsOptimization.NodeTypes in js/views/ViewsOptimization.js
-available_nodes = [
-    NodeType(name="O2-8",
-             ram=8,
-             cores=2,
-             price=0.15,
-             min_nodes=1,
-             max_nodes=24,
-             default_nodes=12),
-    NodeType(name="O4-12",
-             ram=12,
-             cores=4,
-             price=0.3,
-             min_nodes=1,
-             max_nodes=12,
-             default_nodes=6),
-    NodeType(name="O8-16",
-             ram=16,
-             cores=8,
-             price=0.6,
-             min_nodes=1,
-             max_nodes=6,
-             default_nodes=3)
-]
 
 
 class OptimizerConfigManager:
@@ -70,7 +32,6 @@ class OptimizerConfigManager:
         """
         self._logger = logger
 
-        # The targets that are available in the cloud
         self.available_targets = [
             ("TotalPerformance.PortfolioStatistics.SharpeRatio", "Sharpe Ratio"),
             ("TotalPerformance.PortfolioStatistics.CompoundingAnnualReturn", "Compounding Annual Return"),
@@ -78,20 +39,15 @@ class OptimizerConfigManager:
             ("TotalPerformance.PortfolioStatistics.Drawdown", "Drawdown")
         ]
 
-    def configure_strategy(self, cloud: bool) -> str:
+    def configure_strategy(self) -> str:
         """Asks the user for the optimization strategy to use.
 
-        :param cloud: True if the optimization will be ran in the cloud, False if not
         :return: the class name of the optimization strategy to use
         """
         options = [
-            Option(id="QuantConnect.Optimizer.Strategies.GridSearchOptimizationStrategy", label="Grid Search")
+            Option(id="QuantConnect.Optimizer.Strategies.GridSearchOptimizationStrategy", label="Grid Search"),
+            Option(id="QuantConnect.Optimizer.Strategies.EulerSearchOptimizationStrategy", label="Euler Search")
         ]
-
-        if not cloud:
-            options.append(
-                Option(id="QuantConnect.Optimizer.Strategies.EulerSearchOptimizationStrategy", label="Euler Search")
-            )
 
         return self._logger.prompt_list("Select the optimization strategy to use", options)
 
@@ -109,20 +65,15 @@ class OptimizerConfigManager:
 
         return self._logger.prompt_list("Select an optimization target", options)
 
-    def configure_parameters(self, project_parameters: List[QCParameter], cloud: bool) -> List[OptimizationParameter]:
+    def configure_parameters(self, project_parameters: List[QCParameter]) -> List[OptimizationParameter]:
         """Asks the user which parameters need to be optimized and with what constraints.
 
         :param project_parameters: the parameters of the project that will be optimized
-        :param cloud: True if the optimization will be ran in the cloud, False if not
         :return: the chosen optimization parameters
         """
         results: List[OptimizationParameter] = []
 
         for parameter in project_parameters:
-            if cloud and len(results) == 2:
-                self._logger.warn(f"You can optimize up to 2 parameters in the cloud, skipping '{parameter.key}'")
-                continue
-
             if not confirm(f"Should the '{parameter.key}' parameter be optimized?", default=True):
                 continue
 
@@ -168,23 +119,6 @@ class OptimizerConfigManager:
             value = prompt("Set the <value> for the selected operator", type=FLOAT)
 
             results.append(OptimizationConstraint(**{"target": target, "operator": operator, "target-value": value}))
-
-    def configure_node(self) -> Tuple[NodeType, int]:
-        """Asks the user for the node type and number of parallel nodes to run on.
-
-        :return: the type of the node and the amount of parallel nodes to run
-        """
-        node_options = [
-            Option(id=node, label=f"{node.name} ({node.cores} cores, {node.ram} GB RAM) @ ${node.price:.2f} per hour")
-            for node in available_nodes
-        ]
-
-        node = self._logger.prompt_list("Select the optimization node type", node_options)
-        parallel_nodes = prompt(f"How many nodes should run in parallel ({node.min_nodes}-{node.max_nodes})",
-                                      type=IntRange(min=node.min_nodes, max=node.max_nodes),
-                                      default=node.default_nodes)
-
-        return node, parallel_nodes
 
     def parse_target(self, target: str) -> str:
         """Parses a target given by the user.

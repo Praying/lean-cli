@@ -11,9 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Union, Tuple
+from typing import List, Optional
 from lean.components import reserved_names, output_reserved_names
 from lean.components.config.cli_config_manager import CLIConfigManager
 from lean.components.config.lean_config_manager import LeanConfigManager
@@ -25,7 +24,7 @@ from lean.components.util.platform_manager import PlatformManager
 from lean.components.util.xml_manager import XMLManager
 from lean.constants import PROJECT_CONFIG_FILE_NAME, DEFAULT_LEAN_DOTNET_FRAMEWORK, \
     NEW_CSHARP_PROJECT_DOTNET_FRAMEWORK
-from lean.models.api import QCLanguage, QCProject, QCProjectLibrary
+from lean.models.api import QCLanguage
 from lean.models.utils import LeanLibraryReference
 
 
@@ -102,35 +101,6 @@ class ProjectManager:
 
         raise RuntimeError(f"Project with local id '{local_id}' does not exist")
 
-    def try_get_project_path_by_cloud_id(self, cloud_id: int) -> Path:
-        """Finds a project by its cloud id.
-
-        Raises an error if a project with the given cloud id cannot be found.
-
-        :param cloud_id: the cloud id of the project
-        :return: the path to the directory containing the project with the given cloud id
-        """
-        directories = [self._lean_config_manager.get_cli_root_directory()]
-        while len(directories) > 0:
-            directory = directories.pop(0)
-
-            if self._project_config_manager.try_get_cloud_id(directory) == cloud_id:
-                return directory
-
-            try:
-                entries = list(directory.iterdir())
-            except OSError:
-                continue
-            # An entry that can't be inspected is skipped on its own, so its siblings are still searched
-            for entry in entries:
-                try:
-                    if entry.is_dir():
-                        directories.append(entry)
-                except OSError:
-                    pass
-
-        return False
-
     def get_source_files(self, directory: Path) -> List[Path]:
         """Returns the paths of all the source files in a directory.
 
@@ -157,20 +127,6 @@ class ProjectManager:
             source_files.append(obj)
 
         return source_files
-
-    def update_last_modified_time(self, local_file_path: Path, cloud_timestamp: datetime) -> None:
-        """Updates the last modified time of a local path to that of the cloud counterpart.
-
-        :param local_file_path: the path to the local file to update the last modified time of
-        :param cloud_timestamp: the last modified time of the counterpart of the local file in the cloud
-        """
-        from os import utime
-        from datetime import timezone
-
-        # Timestamps are stored in UTC in the cloud, but utime() requires them in the local timezone
-        time = cloud_timestamp.replace(tzinfo=timezone.utc).astimezone(tz=None)
-        time = round(time.timestamp() * 1e9)
-        utime(local_file_path, ns=(time, time))
 
     def copy_code(self, project_dir: Path, output_dir: Path) -> None:
         """Copies the source code of a project to another directory.
@@ -232,125 +188,6 @@ class ProjectManager:
         except FileNotFoundError:
             raise RuntimeError(f"Failed to delete project. Could not find the specified path {project_dir}.")
 
-
-    def get_local_project_path(self, project_name: str, cloud_id: Optional[int] = None, local_id: Optional[int] = None,
-                               allow_corrupted: Optional[bool] = False, source_path: Optional[Path] = None) -> Path:
-        """Returns the local path where a certain cloud project should be stored.
-
-        If two cloud projects are named "Project", they are pulled to ./Project and ./Project 2.
-
-        If you push a project with unsupported cloud name, a supported project name would be assigned.
-
-        :param project_name: the cloud project name to get the project path of
-        :param cloud_id: the cloud project id to get the project path of
-        :param local_id: the cloud project local id to get the project path of
-        :param allow_corrupted: true if a corrupted path can be used
-        :param source_path: when given, only this directory can be matched by cloud id or local id,
-                            because a copied project can share the ids of another directory
-        :return: the path to the local project directory
-        """
-
-        if cloud_id is not None and local_id is not None:
-            raise ValueError("Cannot specify both cloud_id and local_id")
-
-        if cloud_id is None and local_id is None:
-            raise ValueError("Must specify either cloud_id or local_id")
-
-        local_path = self._format_local_path(project_name)
-
-        current_index = 1
-        while True:
-            # we first check the current project name
-            path_suffix = "" if current_index == 1 else f" {current_index}"
-            current_path = Path.cwd() / (local_path + path_suffix)
-
-            if not current_path.exists():
-                return current_path
-
-            # another directory can't match when source_path is given, so don't open its config:
-            # reading an unparseable config deletes it
-            is_source = source_path is None or current_path == source_path
-
-            if cloud_id is not None and is_source:
-                current_project_config = self._project_config_manager.get_project_config(current_path)
-                if current_project_config.is_empty():
-                    self._logger.error(f"'{current_path}' '{PROJECT_CONFIG_FILE_NAME}' file is corrupted!")
-                    if allow_corrupted:
-                        return current_path
-                elif current_project_config.get("cloud-id") == cloud_id:
-                    return current_path
-
-            if local_id is not None and is_source:
-                current_project_config = self._project_config_manager.get_project_config(current_path)
-                if current_project_config.is_empty():
-                    self._logger.error(f"'{current_path}' '{PROJECT_CONFIG_FILE_NAME}' file is corrupted!")
-                    if allow_corrupted:
-                        return current_path
-                elif current_project_config.get("local-id") == local_id:
-                    return current_path
-
-            if current_index == 1:
-                from re import findall
-
-                ints_in_name = findall(r"(\s\d+)$", local_path)
-                if len(ints_in_name) != 0:
-                    # the current project name already exists, and it has a 'space + int' at the end of it
-                    # so, we take that int and increment it
-                    int_value = ints_in_name[0]
-                    # we remove the int from the name because we will re add it in the loop
-                    local_path = local_path[:-len(int_value)]
-                    current_index = int(int_value)
-            current_index += 1
-
-    def rename_project_and_contents(self, old_path: Path, new_path: Path,) -> None:
-        """Renames a project and updates the project config.
-
-        :param old_path: the local project to rename
-        :param new_path: the new path of the project
-        """
-        if not old_path.exists():
-            raise RuntimeError(f"Failed to rename project. Could not find the specified path {old_path}.")
-        if old_path == new_path:
-            return
-        from shutil import move
-        move(old_path, new_path)
-        self._rename_csproj_file(new_path)
-
-    def get_path_after_project_rename(self, path: Path, old_project_path: Path, new_project_path: Path) -> Path:
-        """Returns where a path is after rename_project_and_contents moved old_project_path to new_project_path.
-
-        :param path: the path to locate, absolute or relative to the current working directory
-        :param old_project_path: the path of the project before the rename
-        :param new_project_path: the path of the project after the rename
-        :return: the path in new_project_path when path was inside old_project_path, path itself otherwise
-        """
-        absolute_path = path if path.is_absolute() else Path.cwd() / path
-        if not absolute_path.is_relative_to(old_project_path):
-            return path
-        return new_project_path / absolute_path.relative_to(old_project_path)
-
-    def get_projects_by_name_or_id(self, cloud_projects: List[QCProject],
-                                   project: Optional[Union[str, int]]) -> List[QCProject]:
-        """Returns a list of all the projects in the cloud that match the given name or id.
-
-        :param cloud_projects: all projects fetched from the cloud
-        :param project: the name or id of the project
-        :return: a list of all the projects in the cloud that match the given name or id
-        """
-        search_by_id = isinstance(project, int)
-
-        if project is not None:
-            project_path = Path(project).as_posix() if not search_by_id else None
-            projects = [cloud_project for cloud_project in cloud_projects
-                        if (search_by_id and cloud_project.projectId == project or
-                            not search_by_id and Path(cloud_project.name).as_posix() == project_path)]
-
-            if len(projects) == 0:
-                raise RuntimeError("No project with the given name or id exists in the cloud")
-        else:
-            projects = cloud_projects
-
-        return projects
 
     def get_project_libraries(self, project_dir: Path) -> List[Path]:
         """Returns a list of all the libraries referenced by the given project.
@@ -436,49 +273,6 @@ class ProjectManager:
                 self._logger.info(f"Reverting the changes to '{self._path_manager.get_relative_path(csproj_file)}'")
                 csproj_file.write_text(original_csproj_content, encoding="utf-8")
             raise e
-
-
-    def _format_local_path(self, cloud_path: str) -> str:
-        """Converts the given cloud path into a local path which is valid for the current operating system.
-
-        :param cloud_path: the path of the project in the cloud
-        :return: a valid relative local path, or "_" if the cloud path names no components
-        """
-        # Remove forbidden characters and OS-specific path separator that are not path separators on QuantConnect
-        # Windows, \":*?"<>| are forbidden
-        # Windows, \ is a path separator, but \ is not a path separator on QuantConnect
-        # We follow the rules of windows for every OS
-
-        for character in cloud_path:
-            if self._path_manager.is_name_valid(character):
-                continue
-            cloud_path = cloud_path.replace(character, " ")
-
-        # On Windows we need to ensure each path component is valid
-        # We follow the rules of windows for every OS
-        new_components = []
-
-        for component in cloud_path.split("/"):
-            # Leading, trailing and repeated separators don't name a directory
-            if not component:
-                continue
-
-            # Some names are reserved
-            for reserved_name in reserved_names:
-                # If the component is a reserved name, we add an underscore to it so it can be used
-                if component.upper() == reserved_name:
-                    component += "_"
-
-            # Components cannot start or end with a space
-            component = component.strip(" ")
-
-            # Components cannot end with a period
-            component = component.rstrip(".")
-
-            # An empty component would be dropped from the path or make it absolute, outside the workspace
-            new_components.append(component or "_")
-
-        return "/".join(new_components) or "_"
 
 
     def _generate_python_library_projects_config(self) -> None:
@@ -931,77 +725,6 @@ class ProjectManager:
             directories.append(root_dir / editor_name)
 
         return directories
-
-    def get_cloud_project_libraries(self,
-                                    cloud_projects: List[QCProject],
-                                    project: QCProject,
-                                    seen_libraries: List[int] = None) -> Tuple[List[QCProject], List[QCProjectLibrary]]:
-        """Gets the libraries referenced by the project and its dependencies from the given cloud projects.
-
-        It recursively gets every Lean CLI library referenced by the project
-        and the ones referenced by those libraries as well.
-
-        :param cloud_projects: the cloud projects list to search in.
-        :param project: the starting point for the libraries gathering.
-        :param seen_libraries: list of seen library IDs to avoid infinite recursion.
-
-        :return: two lists including the libraries referenced by the project.
-            The first one containing the library projects that could be fetched and
-            the second list containing the libraries that could not be fetched because the user has no access to them.
-        """
-        if seen_libraries is None:
-            seen_libraries = []
-
-        libraries = [cloud_project
-                     for library in project.libraries
-                     for cloud_project in cloud_projects if cloud_project.projectId == library.projectId]
-
-        libraries_ids = [library.projectId for library in libraries]
-        libraries_not_found = [library for library in project.libraries if library.projectId not in libraries_ids]
-
-        referenced_libraries = []
-        for library in libraries:
-            # Avoid infinite recursion
-            if library.projectId in seen_libraries:
-                continue
-
-            seen_libraries.append(library.projectId)
-            libs, libs_not_found = self.get_cloud_project_libraries(cloud_projects, library, seen_libraries)
-            referenced_libraries.extend(libs)
-            libraries_not_found.extend(libs_not_found)
-
-        libraries.extend(referenced_libraries)
-
-        return list(set(libraries)), list(set(libraries_not_found))
-
-    def get_cloud_projects_libraries(self,
-                                     cloud_projects: List[QCProject],
-                                     projects: List[QCProject],
-                                     seen_projects: List[int] = None) -> Tuple[List[QCProject], List[QCProjectLibrary]]:
-        """Gets the libraries referenced by the passed projects and its dependencies from the given cloud projects.
-
-        It recursively gets every Lean CLI library referenced by the passed projects
-        and the ones referenced by those libraries as well.
-
-        :param cloud_projects: the cloud projects list to search in.
-        :param projects: the starting point list of projects for the libraries gathering.
-        :param seen_projects: list of seen project IDs to avoid infinite recursion.
-
-        :return: two lists including the libraries referenced by the projects.
-            The first one containing the library projects that could be fetched and
-            the second list containing the libraries that could not be fetched because the user has no access to them.
-        """
-        if seen_projects is None:
-            seen_projects = [project.projectId for project in projects]
-
-        libraries = []
-        libraries_not_found = []
-        for project in projects:
-            libs, libs_not_found = self.get_cloud_project_libraries(cloud_projects, project, seen_projects)
-            libraries.extend(libs)
-            libraries_not_found.extend(libs_not_found)
-
-        return list(set(libraries)), list(set(libraries_not_found))
 
     @staticmethod
     def get_csproj_file_default_content(framework_version: str) -> str:

@@ -13,10 +13,8 @@
 
 from lean.components.config.storage import Storage
 from lean.components.docker.docker_manager import DockerManager
-from lean.components.util.http_client import HTTPClient
 from lean.components.util.logger import Logger
-from lean.constants import (UPDATE_CHECK_INTERVAL_ANNOUNCEMENTS, UPDATE_CHECK_INTERVAL_CLI,
-                            UPDATE_CHECK_INTERVAL_DOCKER_IMAGE)
+from lean.constants import UPDATE_CHECK_INTERVAL_DOCKER_IMAGE
 from lean.models.docker import DockerImage
 
 
@@ -25,54 +23,17 @@ class UpdateManager:
 
     def __init__(self,
                  logger: Logger,
-                 http_client: HTTPClient,
                  cache_storage: Storage,
                  docker_manager: DockerManager) -> None:
         """Creates a new UpdateManager instance.
 
         :param logger: the logger to use when warning the user when something is outdated
-        :param http_client: the HTTPClient instance to use for HTTP requests
         :param cache_storage: the Storage instance to use for getting/setting the last time a certain update check was performed
         :param docker_manager: the DockerManager instance to use to check for Docker updates
         """
         self._logger = logger
-        self._http_client = http_client
         self._cache_storage = cache_storage
         self._docker_manager = docker_manager
-
-    def warn_if_cli_outdated(self, force: bool = False) -> None:
-        """Warns the user if the CLI is outdated.
-
-        An update check is performed once every UPDATE_CHECK_INTERVAL_CLI hours, unless force is set to True.
-
-        :param force: whether the update check interval should be bypassed (defaults to False)
-        """
-        from lean import __version__
-        current_version = __version__
-
-        # A development version is never considered outdated
-        if "dev" in current_version:
-            return
-
-        if not force and not self._should_check_for_updates("cli", UPDATE_CHECK_INTERVAL_CLI):
-            return
-
-        from requests import exceptions
-        try:
-            response = self._http_client.get("https://pypi.org/pypi/lean/json", raise_for_status=False)
-        except exceptions.ConnectionError:
-            # The user may be offline, do nothing
-            return
-
-        if not response.ok:
-            return
-
-        latest_version = response.json()["info"]["version"]
-        from packaging.version import Version
-
-        if Version(latest_version) > Version(current_version):
-            self._logger.warn(f"A new release of the Lean CLI is available ({current_version} -> {latest_version})")
-            self._logger.warn("Run `pip install --upgrade lean` to update to the latest version")
 
     def pull_docker_image_if_necessary(self, image: DockerImage, force: bool, no_update = False) -> None:
         """Pulls a Docker image if necessary.
@@ -112,64 +73,6 @@ class UpdateManager:
                 return
 
         self._docker_manager.pull_image(image)
-
-    def show_announcements(self) -> None:
-        """Shows the announcements if they have been updated.
-
-        We check for new announcements once every UPDATE_CHECK_INTERVAL_ANNOUNCEMENTS hours.
-        """
-        from requests import exceptions
-        from hashlib import md5
-        from rich import box
-        from rich.panel import Panel
-        from rich.table import Table
-
-        if not self._should_check_for_updates("announcements", UPDATE_CHECK_INTERVAL_ANNOUNCEMENTS):
-            return
-
-        try:
-            response = self._http_client.get(
-                "https://raw.githubusercontent.com/QuantConnect/lean-cli/master/announcements.json",
-                raise_for_status=False
-            )
-        except exceptions.ConnectionError:
-            # The user may be offline, do nothing
-            return
-
-        if not response.ok:
-            return
-
-        hash_cache_key = "last-announcements-hash"
-
-        remote_hash = md5(response.content).hexdigest()
-        local_hash = self._cache_storage.get(hash_cache_key, None)
-
-        if local_hash == remote_hash:
-            return
-
-        self._cache_storage.set(hash_cache_key, remote_hash)
-
-        announcements = response.json()["announcements"]
-        if len(announcements) == 0:
-            return
-
-        table = Table.grid(padding=(0, 1))
-        table.add_column(overflow="fold")
-        table.add_column(overflow="fold", ratio=1)
-
-        for announcement in announcements:
-            table.add_row(announcement["date"] + ":", announcement["message"])
-
-        self._logger.info(Panel.fit(table, title="Announcements", box=box.SQUARE))
-
-    def force_refresh_modules_json(self) -> None:
-        """Forces a re-download of the modules JSON file, bypassing the 24-hour cache interval."""
-        from lean.models import _download_modules_json
-        try:
-            _download_modules_json()
-        except Exception:
-            # No need to do anything if file isn't available
-            pass
 
     def _should_check_for_updates(self, key: str, interval_hours: int) -> bool:
         """Returns whether an update check should be performed.

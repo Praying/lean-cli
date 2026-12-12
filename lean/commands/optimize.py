@@ -24,10 +24,10 @@ from lean.constants import DEFAULT_ENGINE_IMAGE, OUTPUT_DIRECTORY_NAME_FORMAT
 from lean.container import container
 from lean.models.api import QCParameter, QCBacktest
 from lean.models.click_options import options_from_json, get_configs_for_options
-from lean.models.cli import cli_data_downloaders, cli_addon_modules
+from lean.models.cli import cli_data_downloaders
 from lean.models.errors import MoreInfoError
 from lean.models.optimizer import OptimizationTarget
-from lean.components.util.json_modules_handler import build_and_configure_modules, non_interactive_config_build_for_name
+from lean.components.util.json_modules_handler import non_interactive_config_build_for_name
 
 
 def _get_latest_backtest_runtime(algorithm_directory: Path) -> timedelta:
@@ -91,13 +91,6 @@ def _get_latest_backtest_runtime(algorithm_directory: Path) -> timedelta:
               type=CaseInsensitiveChoice([dp.get_name() for dp in cli_data_downloaders]),
               default="Local",
               help="Update the Lean configuration file to retrieve data from the given historical provider")
-@option("--download-data",
-              is_flag=True,
-              default=False,
-              help="Update the Lean configuration file to download data from the QuantConnect API, alias for --data-provider-historical QuantConnect")
-@option("--data-purchase-limit",
-              type=int,
-              help="The maximum amount of QCC to spend on downloading data during the backtest when using QuantConnect as historical data provider")
 @option("--release",
               is_flag=True,
               default=False,
@@ -116,10 +109,6 @@ def _get_latest_backtest_runtime(algorithm_directory: Path) -> timedelta:
 @option("--max-concurrent-backtests",
               type=IntRange(min=1),
               help="Maximum number of concurrent backtests to run")
-@option("--addon-module",
-              type=str,
-              multiple=True,
-              hidden=True)
 @option("--extra-config",
               type=(str, str),
               multiple=True,
@@ -144,14 +133,11 @@ def optimize(project: Path,
              parameter: List[Tuple[str, float, float, float]],
              constraint: List[str],
              data_provider_historical: Optional[str],
-             download_data: bool,
-             data_purchase_limit: Optional[int],
              release: bool,
              image: Optional[str],
              update: bool,
              estimate: bool,
              max_concurrent_backtests: Optional[int],
-             addon_module: Optional[List[str]],
              extra_config: Optional[Tuple[str, str]],
              extra_docker_config: Optional[str],
              no_update: bool,
@@ -217,8 +203,7 @@ def optimize(project: Path,
     if optimizer_config is not None and strategy is not None:
         raise RuntimeError("--optimizer-config and --strategy are mutually exclusive")
 
-    engine_image, container_module_version, project_config = container.manage_docker_image(image, update, no_update,
-                                                                                           algorithm_file.parent)
+    engine_image, project_config = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
     if optimizer_config is not None:
         config = loads(optimizer_config.read_text(encoding="utf-8"))
 
@@ -240,9 +225,9 @@ def optimize(project: Path,
             raise MoreInfoError("The given project has no parameters to optimize",
                                 "https://www.lean.io/docs/v2/lean-cli/optimization/parameters")
 
-        optimization_strategy = optimizer_config_manager.configure_strategy(cloud=False)
+        optimization_strategy = optimizer_config_manager.configure_strategy()
         optimization_target = optimizer_config_manager.configure_target()
-        optimization_parameters = optimizer_config_manager.configure_parameters(project_parameters, cloud=False)
+        optimization_parameters = optimizer_config_manager.configure_parameters(project_parameters)
         optimization_constraints = optimizer_config_manager.configure_constraints()
 
     if config is None:
@@ -281,26 +266,17 @@ def optimize(project: Path,
     lean_config_manager = container.lean_config_manager
     lean_config = lean_config_manager.get_complete_lean_config(environment_name, algorithm_file, None)
 
-    organization_id = container.organization_manager.try_get_working_organization_id()
-
-    if download_data:
-        data_provider_historical = "QuantConnect"
-
     paths_to_mount = None
 
     if data_provider_historical is not None:
         data_provider = non_interactive_config_build_for_name(lean_config, data_provider_historical,
                                                               cli_data_downloaders, kwargs, logger, environment_name)
-        data_provider.ensure_module_installed(organization_id, container_module_version)
         container.lean_config_manager.set_properties(data_provider.get_settings())
         paths_to_mount = data_provider.get_paths_to_mount()
-
-    lean_config_manager.configure_data_purchase_limit(lean_config, data_purchase_limit)
 
     if not output.exists():
         output.mkdir(parents=True)
 
-    # This maybe overwritten by the addon module later if given.
     lean_config["messaging-handler"] = "QuantConnect.Messaging.Messaging"
 
     lean_runner = container.lean_runner
@@ -315,10 +291,6 @@ def optimize(project: Path,
 
     output_config_manager = container.output_config_manager
     lean_config["algorithm-id"] = str(output_config_manager.get_optimization_id(output))
-
-    # Configure addon modules
-    build_and_configure_modules(addon_module, cli_addon_modules, organization_id, lean_config,
-                                kwargs, logger, environment_name, container_module_version)
 
     run_options = lean_runner.get_basic_docker_config(lean_config, algorithm_file, output, None, release, should_detach,
                                                       engine_image, paths_to_mount)

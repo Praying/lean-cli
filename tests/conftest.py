@@ -21,7 +21,6 @@ from pyfakefs.fake_filesystem import FakeFilesystem
 from responses import RequestsMock
 
 from lean.constants import DEFAULT_LEAN_DOTNET_FRAMEWORK
-from lean.models.api import QCMinimalOrganization
 from lean.models.utils import LeanLibraryReference
 
 from lean.container import container
@@ -41,25 +40,7 @@ def _patched_lean_library_reference_init(self, **kwargs):
 LeanLibraryReference.__init__ = _patched_lean_library_reference_init
 
 
-def initialize_container(docker_manager_to_use=None, lean_runner_to_use=None, api_client_to_use=None,
-                         cloud_runner_to_use=None, push_manager_to_use=None, organization_manager_to_use=None,
-                         project_config_manager_to_use=None):
-    api_client = mock.MagicMock()
-    api_client.is_authenticated.return_value = True
-    api_client.organizations.get_all.return_value = [
-        QCMinimalOrganization(id="abc", name="abc", type="type", ownerName="You", members=1, preferred=True)
-    ]
-
-    # Configure download_public_file to return bytes
-    mock_csv_content = b"symbol,property\nAAPL,value\n"
-    mock_json_content = b'{"entries": {}}'
-    # The symbol properties database, followed by the two market hours database files
-    api_client.data.download_public_file = mock.MagicMock(side_effect=[mock_csv_content, mock_json_content,
-                                                                       mock_json_content])
-
-    if api_client_to_use:
-        api_client = api_client_to_use
-
+def initialize_container(docker_manager_to_use=None, lean_runner_to_use=None, project_config_manager_to_use=None):
     docker_manager = mock.Mock()
     if docker_manager_to_use:
         docker_manager = docker_manager_to_use
@@ -69,21 +50,6 @@ def initialize_container(docker_manager_to_use=None, lean_runner_to_use=None, ap
     if lean_runner_to_use:
         lean_runner = lean_runner_to_use
 
-    cloud_runner = mock.Mock()
-    if cloud_runner_to_use:
-        cloud_runner = cloud_runner_to_use
-
-    push_manager = None
-    if push_manager_to_use:
-        push_manager = push_manager_to_use
-
-    if organization_manager_to_use:
-        organization_manager = organization_manager_to_use
-    else:
-        organization_manager = mock.Mock()
-        organization_manager.get_working_organization_id = mock.MagicMock(return_value="abc")
-        organization_manager.try_get_working_organization_id = mock.MagicMock(return_value="abc")
-
     project_config_manager = None
     if project_config_manager_to_use:
         project_config_manager = project_config_manager_to_use
@@ -92,8 +58,7 @@ def initialize_container(docker_manager_to_use=None, lean_runner_to_use=None, ap
     # Path instances are bound to the filesystem that was active at the time of their creation
     # When the filesystem changes, old Path instances bound to previous filesystems may cause weird behavior
 
-    container.initialize(docker_manager, api_client, lean_runner, cloud_runner, push_manager, organization_manager,
-                         project_config_manager)
+    container.initialize(docker_manager, lean_runner, project_config_manager)
 
     return container
 

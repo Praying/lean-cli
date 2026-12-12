@@ -15,7 +15,6 @@ import json
 from pathlib import Path
 from unittest import mock
 
-import json5
 import pytest
 from click.testing import CliRunner
 
@@ -600,60 +599,13 @@ def test_backtest_auto_updates_outdated_csharp_csproj() -> None:
     assert csproj.find(".//PropertyGroup/DefaultItemExcludes") is not None
 
 
-def test_backtest_updates_lean_config_when_download_data_flag_given() -> None:
+@pytest.mark.parametrize("options", [["--download-data"], ["--data-purchase-limit", "1000"],
+                                     ["--data-provider-historical", "QuantConnect"]])
+def test_backtest_rejects_cloud_data_options(options) -> None:
     create_fake_lean_cli_directory()
-
-    _generate_file(Path.cwd() / "lean.json", """
-{
-    // data-folder documentation
-    "data-folder": "data",
-    "data-provider": "not api data provider"
-}
-        """)
-
-    result = CliRunner().invoke(lean, ["backtest", "Python Project", "--download-data"])
-
-    assert result.exit_code == 0
-
-    config = json5.loads((Path.cwd() / "lean.json").read_text(encoding="utf-8"))
-    assert config["data-provider"] == "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider"
-    assert config["map-file-provider"] == "QuantConnect.Data.Auxiliary.LocalZipMapFileProvider"
-    assert config["factor-file-provider"] == "QuantConnect.Data.Auxiliary.LocalZipFactorFileProvider"
-
-
-def test_backtest_passes_data_purchase_limit_to_lean_runner() -> None:
-    create_fake_lean_cli_directory()
-
-    _generate_file(Path.cwd() / "lean.json", """
-{
-    // data-folder documentation
-    "data-folder": "data",
-    "data-provider": "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider"
-}
-        """)
-
-    result = CliRunner().invoke(lean, ["backtest", "Python Project", "--data-provider-historical", "QuantConnect",
-                                       "--data-purchase-limit", "1000"])
-
-    assert result.exit_code == 0
-
-    container.lean_runner.run_lean.assert_called_once()
-    args, _ = container.lean_runner.run_lean.call_args
-
-    assert args[0]["data-purchase-limit"] == 1000
-
-
-def test_backtest_ignores_data_purchase_limit_when_not_using_api_data_provider() -> None:
-    create_fake_lean_cli_directory()
-
-    result = CliRunner().invoke(lean, ["backtest", "Python Project", "--data-purchase-limit", "1000"])
-
-    assert result.exit_code == 0
-
-    container.lean_runner.run_lean.assert_called_once()
-    args, _ = container.lean_runner.run_lean.call_args
-
-    assert "data-purchase-limit" not in args[0]
+    result = CliRunner().invoke(lean, ["backtest", "Python Project", *options])
+    assert result.exit_code == 2
+    container.lean_runner.run_lean.assert_not_called()
 
 
 def test_backtest_adds_python_libraries_path_to_lean_config() -> None:
@@ -713,7 +665,7 @@ def test_backtest_calls_lean_runner_with_paths_to_mount() -> None:
     create_fake_lean_cli_directory()
 
     with mock.patch.object(JsonModule, "get_paths_to_mount", return_value={"some-config": "/path/to/file.json"}):
-        result = CliRunner().invoke(lean, ["backtest", "Python Project", "--data-provider-historical", "QuantConnect"])
+        result = CliRunner().invoke(lean, ["backtest", "Python Project", "--data-provider-historical", "Local"])
 
     assert result.exit_code == 0
 

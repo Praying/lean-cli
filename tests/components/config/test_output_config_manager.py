@@ -32,9 +32,7 @@ def _create_directory(path: Path) -> Path:
 def _create_output_config_manager() -> OutputConfigManager:
     cache_storage = Storage(str(Path("~/.lean/cache").expanduser()))
     return OutputConfigManager(LeanConfigManager(mock.Mock(),
-                                                 mock.Mock(),
                                                  ProjectConfigManager(XMLManager()),
-                                                 mock.Mock(),
                                                  cache_storage))
 
 

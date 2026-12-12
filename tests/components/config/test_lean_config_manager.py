@@ -14,13 +14,11 @@
 import os
 import sys
 from pathlib import Path
-from typing import Optional
 from unittest import mock
 
 import json5
 import pytest
 
-from lean.components.config.cli_config_manager import CLIConfigManager
 from lean.components.config.lean_config_manager import LeanConfigManager
 from lean.components.config.project_config_manager import ProjectConfigManager
 from lean.components.config.storage import Storage
@@ -31,11 +29,9 @@ from tests.conftest import initialize_container
 from tests.test_helpers import create_fake_lean_cli_directory
 
 
-def _create_lean_config_manager(cli_config_manager: Optional[CLIConfigManager] = None, storage: Storage = None) -> LeanConfigManager:
+def _create_lean_config_manager(storage: Storage = None) -> LeanConfigManager:
     return LeanConfigManager(mock.Mock(),
-                             cli_config_manager or mock.Mock(),
                              ProjectConfigManager(XMLManager()),
-                             mock.Mock(),
                              Storage(str(Path("~/.lean/cache").expanduser())) if storage is None else storage)
 
 def test_get_lean_config_path_returns_closest_config_file() -> None:
@@ -389,7 +385,6 @@ def test_get_complete_lean_config_returns_dict_with_all_keys_removed_in_clean_le
 
 def test_get_complete_lean_config_sets_the_project_id_of_the_project_being_run() -> None:
     create_fake_lean_cli_directory()
-    # the id of the project being run is only used when the Lean config does not set one
     (Path.cwd() / "lean.json").write_text('{"data-folder": "data", "organization-id": "abc"}', encoding="utf-8")
     initialize_container()
 
@@ -399,7 +394,7 @@ def test_get_complete_lean_config_sets_the_project_id_of_the_project_being_run()
     manager = _create_lean_config_manager()
     config = manager.get_complete_lean_config("backtesting", project_directory / "main.py", None)
 
-    assert config["project-id"] == 1234
+    assert config["project-id"] == -manager._project_config_manager.get_local_id(project_directory)
 
 
 def test_get_complete_lean_config_sets_environment() -> None:
@@ -441,20 +436,6 @@ def test_get_complete_lean_config_parses_debugging_method_correctly(method: Debu
 
     assert config["debugging"]
     assert config["debugging-method"] == value
-
-
-def test_get_complete_lean_config_sets_credentials_from_cli_config_manager() -> None:
-    create_fake_lean_cli_directory()
-
-    cli_config_manager = mock.Mock()
-    cli_config_manager.user_id.get_value.return_value = "123"
-    cli_config_manager.api_token.get_value.return_value = "456"
-
-    manager = _create_lean_config_manager(cli_config_manager=cli_config_manager)
-    config = manager.get_complete_lean_config("my-environment", Path.cwd() / "Python Project" / "main.py", None)
-
-    assert config["job-user-id"] == "123"
-    assert config["api-access-token"] == "456"
 
 
 def test_get_complete_lean_config_sets_interactive_brokers_config() -> None:
@@ -617,25 +598,3 @@ def test_get_complete_lean_config_sets_python_additional_paths_when_there_are_li
     assert python_additional_paths is not None
     assert len(python_additional_paths) == len(python_additional_paths)
     assert all([path in expected_python_paths for path in python_additional_paths])
-
-
-@pytest.mark.parametrize("provider,limit,result", [
-    ("QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider", None, None),
-    ("QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider", 100, None),
-    ("QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider", None, None),
-    ("QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider", 100, 100)
-])
-def test_configure_data_purchase_limit_works_correctly(provider: str,
-                                                       limit: Optional[int],
-                                                       result: Optional[int]) -> None:
-    lean_config = {
-        "data-provider": provider
-    }
-
-    manager = _create_lean_config_manager()
-    manager.configure_data_purchase_limit(lean_config, limit)
-
-    if result is not None:
-        assert lean_config["data-purchase-limit"] == result
-    else:
-        assert "data-purchase-limit" not in lean_config

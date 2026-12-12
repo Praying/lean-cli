@@ -76,55 +76,14 @@ def test_lean_command_fails_when_lean_config_not_available() -> None:
     assert result.exit_code != 0
 
 
-def test_lean_command_parses_unknown_options() -> None:
-    given_ctx: Optional[click.Context] = None
-
-    @click.command(cls=LeanCommand, allow_unknown_options=True)
-    @click.pass_context
-    def command(ctx: click.Context, **kwargs) -> None:
-        nonlocal given_ctx
-        given_ctx = ctx
-
-    result = CliRunner().invoke(command, ["--key1", "value1", "abc", "--key2=value2", "def", "--key3", "", "ghi"])
-
-    assert result.exit_code == 0
-
-    assert given_ctx is not None
-    assert given_ctx.params == {
-        "key1": "value1",
-        "key2": "value2",
-        "key3": ""
-    }
-
-
-def test_lean_command_checks_for_cli_updates() -> None:
+def test_lean_command_makes_no_background_requests(requests_mock) -> None:
     @click.command(cls=LeanCommand)
     def command() -> None:
         pass
 
-    update_manager = mock.Mock()
-    container.update_manager = update_manager
-
     result = CliRunner().invoke(command)
-
     assert result.exit_code == 0
-
-    update_manager.warn_if_cli_outdated.assert_called_once()
-
-
-def test_lean_command_does_not_check_for_cli_updates_when_command_raises() -> None:
-    @click.command(cls=LeanCommand)
-    def command() -> None:
-        raise RuntimeError("Oops")
-
-    update_manager = mock.Mock()
-    container.update_manager = update_manager
-
-    result = CliRunner().invoke(command)
-
-    assert result.exit_code != 0
-
-    update_manager.warn_if_cli_outdated.assert_not_called()
+    assert not requests_mock.calls
 
 
 def test_lean_command_keeps_docker_client_timeout_when_elevating_to_access_docker() -> None:

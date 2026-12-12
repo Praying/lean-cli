@@ -11,16 +11,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Reads LEAN backtest results from local result files and from the cloud API, which share the same JSON format
-# for charts, statistics and orders. Only the Strategy Equity chart is read.
-
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from lean.constants import OUTPUT_DIRECTORY_NAME_FORMAT
-from lean.models.api import QCBacktest
 
 EQUITY_CHART = "Strategy Equity"
 EQUITY_SERIES = "Equity"
@@ -36,13 +32,9 @@ ORDER_DIRECTIONS = ["Buy", "Sell", "Hold"]
 # Algorithm statuses after which a backtest's results no longer change, see Common/AlgorithmStatus.cs
 FINISHED_STATUSES = {"Completed", "RuntimeError", "Runtime Error", "Stopped", "Liquidated", "Deleted"}
 
-# Orders are loaded a page at a time, the cloud API returns at most 100 orders and 200 log lines per request
 ORDERS_PAGE = 100
-CLOUD_LOG_PAGE = 200
 MAX_LOG_LINES = 2000
 
-# Points to request of the equity chart from the cloud, which samples it down to this many
-CLOUD_CHART_POINTS = 1000
 
 # LEAN logs the date range when a backtest starts, before the result file has it
 _DATA_STREAM_RANGE = r"Begin DataStream - Start: (.+?) Stop: (.+?) Time:"
@@ -81,18 +73,15 @@ class BacktestResult:
     start: Optional[datetime] = None
     end: Optional[datetime] = None
     parameters: Dict[str, str] = field(default_factory=dict)
-    reported_progress: Optional[float] = None
 
     @property
     def progress(self) -> Optional[float]:
         """How far the backtest is, between 0 and 1.
 
-        Cloud backtests report it, for local backtests it is how far the equity chart got through the date range.
+        Progress is how far the equity chart got through the date range.
         """
         if self.finished:
             return 1.0
-        if self.reported_progress is not None:
-            return self.reported_progress
         if not self.equity or self.start is None or self.end is None:
             return None
         total = (self.end - self.start).total_seconds()
@@ -152,7 +141,7 @@ def parse_order(data: Dict[str, Any]) -> Order:
 
 
 def parse_orders(orders: Any) -> List[Order]:
-    """Parses orders, which local results store by id and the cloud API returns as a list."""
+    """Parses orders, stored by id or as a list."""
     if isinstance(orders, dict):
         orders = list(orders.values())
     return sorted((parse_order(o) for o in orders or []), key=lambda o: o.id)
@@ -176,23 +165,8 @@ def parse_local_result(data: Dict[str, Any]) -> BacktestResult:
                           parameters=configuration.get("parameters") or {})
 
 
-def parse_cloud_backtest(backtest: QCBacktest, charts: Dict[str, Any]) -> BacktestResult:
-    """Parses a backtest from the backtests/read endpoint and its equity chart from backtests/chart/read."""
-    return BacktestResult(name=backtest.name,
-                          equity=parse_equity(charts),
-                          statistics=backtest.statistics if isinstance(backtest.statistics, dict) else {},
-                          runtime_statistics=backtest.runtimeStatistics or {},
-                          status=backtest.status.rstrip("."),
-                          finished=backtest.is_complete(),
-                          runtime_error=backtest.error or "",
-                          start=_parse_time(backtest.backtestStart),
-                          end=_parse_time(backtest.backtestEnd),
-                          parameters=backtest.parameterSet if isinstance(backtest.parameterSet, dict) else {},
-                          reported_progress=backtest.progress)
-
-
 class BacktestSource:
-    """A backtest whose results can be shown, stored locally or in the cloud."""
+    """A backtest whose results can be shown, stored locally."""
 
     location = ""
     poll_seconds = 15
@@ -307,103 +281,6 @@ class LocalBacktest(BacktestSource):
         return log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-MAX_LOG_LINES:]
 
 
-class CloudBacktest(BacktestSource):
-    """A backtest in the cloud, read through the API."""
-
-    location = "cloud"
-    poll_seconds = 15
-
-    def __init__(self, project_id: int, backtest_id: str, name: str = "", created: Optional[datetime] = None) -> None:
-        self.project_id = project_id
-        self.backtest_id = backtest_id
-        self._name = name
-        self._created = created
-
-    @property
-    def id(self) -> str:
-        return self.backtest_id
-
-    @property
-    def name(self) -> str:
-        return self._name or self.backtest_id
-
-    @property
-    def created(self) -> Optional[datetime]:
-        return self._created
-
-    @staticmethod
-    def _client():
-        """The BacktestClient, looked up when needed so the UI modules load without the container."""
-        from lean.container import container
-        return container.api_client.backtests
-
-    def load(self) -> Optional[BacktestResult]:
-        client = self._client()
-        backtest = client.get(self.project_id, self.backtest_id)
-        self._name = backtest.name or self._name
-        self._created = _parse_time(backtest.created) or self._created
-
-        charts = {}
-        start, end = _parse_time(backtest.backtestStart), _parse_time(backtest.backtestEnd)
-        if EQUITY_CHART in (backtest.charts or {}) and start is not None and end is not None:
-            try:
-                chart = client.read_chart(self.project_id, self.backtest_id, EQUITY_CHART,
-                                          int(start.timestamp()), int(end.timestamp()), CLOUD_CHART_POINTS)
-                if chart:
-                    charts[EQUITY_CHART] = chart
-            except Exception:
-                # The chart is not available until the backtest has produced some results
-                pass
-
-        return parse_cloud_backtest(backtest, charts)
-
-    def load_orders(self, start: int, end: int) -> Tuple[List[Order], int]:
-        page = self._client().read_orders(self.project_id, self.backtest_id, start, min(end, start + ORDERS_PAGE))
-        return parse_orders(page.get("orders") or []), page.get("length", 0)
-
-    def load_log(self) -> List[str]:
-        client = self._client()
-        first = client.read_log(self.project_id, self.backtest_id, 0, CLOUD_LOG_PAGE)
-        length = first.get("length", 0)
-        start = max(0, length - MAX_LOG_LINES)
-        lines: List[str] = list(first.get("logs") or []) if start == 0 else []
-        position = len(lines) if start == 0 else start
-        while position < length:
-            page = client.read_log(self.project_id, self.backtest_id, position, min(position + CLOUD_LOG_PAGE, length))
-            if not page.get("logs"):
-                break
-            lines.extend(page["logs"])
-            position += len(page["logs"])
-        return lines
-
-
-class PendingCloudBacktest(BacktestSource):
-    """A cloud backtest being pushed and compiled, which has no id or results yet."""
-
-    location = "cloud"
-
-    @property
-    def id(self) -> str:
-        return "pending"
-
-    @property
-    def name(self) -> str:
-        return "New cloud backtest"
-
-    @property
-    def created(self) -> Optional[datetime]:
-        return datetime.now(timezone.utc)
-
-    def load(self) -> Optional[BacktestResult]:
-        return None
-
-    def load_orders(self, start: int, end: int) -> Tuple[List[Order], int]:
-        return [], 0
-
-    def load_log(self) -> List[str]:
-        return []
-
-
 def list_local_backtests(project_dir: Optional[Path]) -> List[LocalBacktest]:
     """Returns the backtests of a local project, newest first."""
     backtests_dir = project_dir / "backtests" if project_dir is not None else None
@@ -411,15 +288,6 @@ def list_local_backtests(project_dir: Optional[Path]) -> List[LocalBacktest]:
         return []
     return sorted((LocalBacktest(d) for d in backtests_dir.iterdir() if d.is_dir()),
                   key=lambda b: b.name, reverse=True)
-
-
-def list_cloud_backtests(project_id: int) -> List[CloudBacktest]:
-    """Returns the backtests of a cloud project, newest first. Makes a blocking API request."""
-    from lean.container import container
-
-    backtests = [CloudBacktest(project_id, b["backtestId"], b.get("name", ""), _parse_time(b.get("created")))
-                 for b in container.api_client.backtests.list(project_id)]
-    return sorted(backtests, key=lambda b: b.created or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
 
 
 def sort_newest_first(backtests: List[BacktestSource]) -> List[BacktestSource]:

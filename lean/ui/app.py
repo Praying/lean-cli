@@ -21,17 +21,15 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import DataTable, Footer, Header, Input, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
 from lean.constants import OUTPUT_DIRECTORY_NAME_FORMAT
-from lean.ui.actions import ACTIONS, CommandProcess, ProjectAction, format_command, parse_cloud_backtest_url
+from lean.ui.actions import ACTIONS, CommandProcess, format_command
 from lean.ui.backtest_screen import BacktestScreen, LiveRun
-from lean.ui.projects import (UIProject, discover_local_projects, fetch_cloud_projects, filter_projects,
-                              is_logged_in, merge_cloud_projects)
-from lean.ui.results import BacktestSource, CloudBacktest, LocalBacktest, PendingCloudBacktest
+from lean.ui.projects import UIProject, discover_local_projects, filter_projects
+from lean.ui.results import LocalBacktest
 
 # How often the output of the running command is shown
 OUTPUT_FLUSH_SECONDS = 0.1
@@ -54,37 +52,6 @@ class ActionList(OptionList):
     ]
 
 
-class ConfirmScreen(ModalScreen[bool]):
-    """Asks a yes or no question, by default whether to run the command an action is about to run."""
-
-    BINDINGS = [
-        Binding("y,enter", "confirm", "Yes"),
-        Binding("n,escape", "cancel", "No"),
-    ]
-
-    def __init__(self, command: str = "", question: str = "Run this command?", yes: str = "run",
-                 no: str = "cancel") -> None:
-        super().__init__()
-        self._command = command
-        self._question = question
-        self._yes = yes
-        self._no = no
-
-    def compose(self) -> ComposeResult:
-        message = Text.assemble((self._question, "bold"), ("\n\n", ""))
-        if self._command:
-            message.append_text(Text.assemble((self._command, "cyan"), ("\n\n", "")))
-        message.append_text(Text.assemble(("y", "bold"), (f" / enter to {self._yes}, ", "dim"),
-                                          ("n", "bold"), (f" / esc to {self._no}", "dim")))
-        yield Static(message, id="confirm")
-
-    def action_confirm(self) -> None:
-        self.dismiss(True)
-
-    def action_cancel(self) -> None:
-        self.dismiss(False)
-
-
 class LeanApp(App):
     """A keyboard-driven terminal UI for browsing projects and running Lean CLI commands on them."""
 
@@ -101,8 +68,6 @@ class LeanApp(App):
     #details { height: auto; padding: 0 1; }
     ActionList { height: auto; max-height: 10; }
     #output { height: 1fr; }
-    ConfirmScreen { align: center middle; }
-    #confirm { width: auto; max-width: 90%; padding: 1 2; border: round $accent; background: $surface; }
     """
 
     BINDINGS = [
@@ -119,7 +84,6 @@ class LeanApp(App):
         self._data_dir = data_dir
         self._projects: List[UIProject] = []
         self._visible: List[UIProject] = []
-        self._logged_in = False
         self._process: Optional[CommandProcess] = None
         self._live_screen: Optional[BacktestScreen] = None
         # The command's output is read on a worker thread and shown in batches, a round trip per line stalls it
@@ -148,7 +112,7 @@ class LeanApp(App):
         self.sub_title = str(self._root)
 
         table = self._query(ProjectTable)
-        table.add_columns("Where", "Lang", "Project")
+        table.add_columns("Lang", "Project")
         table.border_title = "Projects"
         table.border_subtitle = "loading projects..."
         self._query("#filter", Input).border_title = "Filter (/)"
@@ -170,32 +134,16 @@ class LeanApp(App):
     def _load_projects(self) -> None:
         skip_dirs = [self._data_dir] if self._data_dir is not None else []
         local_projects = discover_local_projects(self._root, skip_dirs)
-        logged_in = is_logged_in()
-        self.call_from_thread(self._set_projects, local_projects, logged_in,
-                              "loading cloud projects..." if logged_in else "not logged in, showing local projects")
+        self.call_from_thread(self._set_projects, local_projects)
 
-        if not logged_in:
-            return
-
-        try:
-            cloud_projects = fetch_cloud_projects()
-        except Exception as exception:
-            self.call_from_thread(self._set_projects, local_projects, logged_in, "cloud projects unavailable")
-            self.call_from_thread(self.notify, f"Could not load cloud projects: {exception}", severity="error")
-            return
-
-        projects = merge_cloud_projects(local_projects, cloud_projects)
-        self.call_from_thread(self._set_projects, projects, logged_in, f"{len(cloud_projects)} cloud projects")
-
-    def _set_projects(self, projects: List[UIProject], logged_in: bool, status: str) -> None:
+    def _set_projects(self, projects: List[UIProject]) -> None:
         self._projects = projects
-        self._logged_in = logged_in
         table = self._query(ProjectTable)
         if table.loading:
             # A widget cannot be focused while it is loading, so the table takes the focus once it has rows
             table.loading = False
             table.focus()
-        table.border_subtitle = status
+        table.border_subtitle = ""
         self._apply_filter()
 
     # Filtering and selection
@@ -216,15 +164,14 @@ class LeanApp(App):
 
         table.clear()
         for index, project in enumerate(self._visible):
-            location_style = {"synced": "green", "local": "yellow", "cloud": "cyan"}[project.location]
             name = Text(project.name, style="dim" if project.is_library else "")
-            table.add_row(Text(project.location, style=location_style), project.language, name, key=str(index))
+            table.add_row(project.language, name, key=str(index))
 
         table.border_title = f"Projects ({len(self._visible)}/{len(self._projects)})"
 
         if selected is not None:
             for index, project in enumerate(self._visible):
-                if project.name == selected.name and project.cloud_id == selected.cloud_id:
+                if project.name == selected.name:
                     table.move_cursor(row=index)
                     break
 
@@ -263,17 +210,15 @@ class LeanApp(App):
         grid.add_column(style="bold")
         grid.add_column()
         grid.add_row("Name", project.name)
-        grid.add_row("Location", project.location)
         grid.add_row("Language", project.language or "unknown")
-        grid.add_row("Cloud id", str(project.cloud_id) if project.is_cloud else "not in the cloud")
-        grid.add_row("Path", str(project.path) if project.is_local else "not pulled")
+        grid.add_row("Path", str(project.path))
         if project.modified is not None:
             grid.add_row("Modified", project.modified.strftime("%Y-%m-%d %H:%M"))
         if project.description:
             grid.add_row("Description", project.description)
         details.update(grid)
 
-        reasons = [action.unavailable_reason(project, self._logged_in) for action in ACTIONS]
+        reasons = [action.unavailable_reason(project) for action in ACTIONS]
         for action, reason in zip(ACTIONS, reasons):
             prompt = Text.assemble((f" {action.key} ", "bold reverse"), f"  {action.label}")
             if reason is not None:
@@ -313,13 +258,13 @@ class LeanApp(App):
         if project is None:
             return
 
-        reason = action.unavailable_reason(project, self._logged_in)
+        reason = action.unavailable_reason(project)
         if reason is not None:
             self.notify(f"Cannot {action.label.lower()} '{project.name}': {reason}", severity="warning")
             return
 
         if action.opens_results:
-            self.push_screen(BacktestScreen(project, self._logged_in))
+            self.push_screen(BacktestScreen(project))
             return
 
         if self._process is not None:
@@ -328,48 +273,28 @@ class LeanApp(App):
 
         args = action.build_args(project)
 
-        if action.live is not None:
-            self._start_backtest(action, project, args)
-            return
-
-        def on_confirm(confirmed: Optional[bool]) -> None:
-            if confirmed:
-                self._run_command(action, args)
-
-        self.push_screen(ConfirmScreen(format_command(args)), on_confirm)
-
-    def _start_backtest(self, action: ProjectAction, project: UIProject, args: List[str]) -> None:
-        """Runs a backtest and opens its results, which fill in as the backtest runs."""
-        source: BacktestSource
-        if action.live == "local":
-            # Choosing the output directory lets the results screen read it while the backtest runs
-            output_dir = project.path / "backtests" / datetime.now().strftime(OUTPUT_DIRECTORY_NAME_FORMAT)
-            args = args + ["--output", str(output_dir)]
-            source = LocalBacktest(output_dir)
-        else:
-            # The backtest id is known once the command has pushed and compiled the project
-            source = PendingCloudBacktest()
-
+        # Choosing the output directory lets the results screen read it while the backtest runs.
+        output_dir = project.path / "backtests" / datetime.now().strftime(OUTPUT_DIRECTORY_NAME_FORMAT)
+        args = args + ["--output", str(output_dir)]
+        source = LocalBacktest(output_dir)
         live = LiveRun(source, lines=[f"$ {format_command(args)}"])
-        self._live_screen = BacktestScreen(project, self._logged_in, live)
+        self._live_screen = BacktestScreen(project, live)
         self.push_screen(self._live_screen)
-        self._run_command(action, args)
 
-    def _run_command(self, action: ProjectAction, args: List[str]) -> None:
         # Set on the UI thread so a second action cannot start before the worker does
         self._process = CommandProcess(args, self._root)
         self._command_started(args)
-        self._run_process(self._process, action.refreshes_projects)
+        self._run_process(self._process)
 
     @work(thread=True, group="command")
-    def _run_process(self, process: CommandProcess, refresh_projects: bool) -> None:
+    def _run_process(self, process: CommandProcess) -> None:
         try:
             exit_code = process.run(self._output_lines.append)
         except Exception as exception:
             self._output_lines.append(f"Could not run the command: {exception}")
             exit_code = -1
 
-        self.call_from_thread(self._command_finished, exit_code, refresh_projects)
+        self.call_from_thread(self._command_finished, exit_code)
 
     @property
     def _live_screen_shown(self) -> Optional[BacktestScreen]:
@@ -396,12 +321,8 @@ class LeanApp(App):
         if live_screen is None:
             return
         live_screen.add_live_line(line)
-        if isinstance(live_screen.live_source, PendingCloudBacktest):
-            ids = parse_cloud_backtest_url(line)
-            if ids is not None:
-                live_screen.set_live_source(CloudBacktest(*ids))
 
-    def _command_finished(self, exit_code: int, refresh_projects: bool) -> None:
+    def _command_finished(self, exit_code: int) -> None:
         self._output_timer.stop()
         self._flush_output()
         self._process = None
@@ -415,45 +336,14 @@ class LeanApp(App):
             live_screen.live_finished(exit_code)
         self._live_screen = None
 
-        if refresh_projects:
-            self.action_refresh()
-        else:
-            # A finished backtest can make the view action available
-            self._show_project(self.selected_project)
+        # A finished backtest can make the view action available.
+        self._show_project(self.selected_project)
 
     def action_stop_command(self) -> None:
-        process = self._process
-        if process is None:
-            return
-
-        source = self._live_screen.live_source if self._live_screen is not None else None
-        if not process.stop_requested and isinstance(source, CloudBacktest):
-            # The backtest keeps running in the cloud once the command stops, deleting it is the user's call
-            def on_answer(delete: Optional[bool]) -> None:
-                self._stop_process()
-                if delete:
-                    self._delete_cloud_backtest(source)
-
-            self.push_screen(ConfirmScreen(question="Stop watching the cloud backtest. Cancel and delete it too?",
-                                           yes="delete it", no="keep it running"), on_answer)
-            return
-        self._stop_process()
-
-    def _stop_process(self) -> None:
         if self._process is None:
             return
         self._process.stop()
         self._query("#output", RichLog).border_subtitle = "stopping, x again to force"
-
-    @work(thread=True, group="delete")
-    def _delete_cloud_backtest(self, backtest: CloudBacktest) -> None:
-        from lean.container import container
-        try:
-            container.api_client.backtests.delete(backtest.project_id, backtest.backtest_id)
-        except Exception as exception:
-            self.call_from_thread(self.notify, f"Could not delete the cloud backtest: {exception}", severity="error")
-            return
-        self.call_from_thread(self.notify, "Cancelled and deleted the cloud backtest")
 
     async def action_quit(self) -> None:
         process = self._process

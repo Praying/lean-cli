@@ -42,15 +42,18 @@ def encrypt(project: Path,
     from lean.components.util.encryption_helper import get_and_validate_user_input_encryption_key
     encryption_key = get_and_validate_user_input_encryption_key(key, encryption_key)
 
-    organization_id = container.organization_manager.try_get_working_organization_id()
+    from secrets import token_hex
+    salt = token_hex(16)
 
     source_files = project_manager.get_source_files(project)
     try:
         from lean.components.util.encryption_helper import get_encrypted_file_content_for_local_project
         encrypted_data = get_encrypted_file_content_for_local_project(project, 
-                            source_files, encryption_key, project_config_manager, organization_id)
+                            source_files, encryption_key, project_config_manager, salt)
     except Exception as e:
         raise RuntimeError(f"Could not encrypt project {project}: {e}")
+    # Persist the salt before overwriting any plaintext.
+    project_config.set("encryption-salt", salt)
     for file, encrypted in zip(source_files, encrypted_data):
         with open(file, 'w', encoding="utf-8") as f:
             f.write(encrypted)

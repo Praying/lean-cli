@@ -15,8 +15,6 @@ from os.path import normcase, normpath
 from pathlib import Path
 from typing import Any, Dict, Optional, List, Tuple
 
-from lean.components.cloud.module_manager import ModuleManager
-from lean.components.config.cli_config_manager import CLIConfigManager
 from lean.components.config.project_config_manager import ProjectConfigManager
 from lean.components.config.storage import Storage, safe_save
 from lean.components.util.logger import Logger
@@ -30,22 +28,16 @@ class LeanConfigManager:
 
     def __init__(self,
                  logger: Logger,
-                 cli_config_manager: CLIConfigManager,
                  project_config_manager: ProjectConfigManager,
-                 module_manager: ModuleManager,
                  cache_storage: Storage) -> None:
         """Creates a new LeanConfigManager instance.
 
         :param logger: the logger to log messages with
-        :param cli_config_manager: the CLIConfigManager instance to use when retrieving credentials
         :param project_config_manager: the ProjectConfigManager instance to use when retrieving project parameters
-        :param module_manager: the ModuleManager to use
         :param cache_storage: the Storage instance to store known Lean config paths in
         """
         self._logger = logger
-        self._cli_config_manager = cli_config_manager
         self._project_config_manager = project_config_manager
-        self._module_manager = module_manager
         self._cache_storage = cache_storage
         self._default_path = None
         self._lean_config_path = None
@@ -109,15 +101,6 @@ class LeanConfigManager:
 
         :param path: the path to the Lean configuration file
         """
-        try:
-            lean_config = self.get_lean_config()
-            if lean_config.get("organization-id") is None:
-                return
-        except Exception as e:
-            # If we can't get the Lean config then it must be from the lean init.
-            # Therefore, we can trust it's valid
-            self._logger.debug(f"LeanConfigManager.store_known_lean_config_path(): Failed to get Lean config: {e}")
-            pass
         lean_config_paths = set(self._cache_storage.get("known-lean-config-paths", []))
         lean_config_paths.add(str(path))
         self._cache_storage.set("known-lean-config-paths", list(lean_config_paths))
@@ -186,7 +169,7 @@ class LeanConfigManager:
         keys_to_remove = ["environment",
                           "composer-dll-directory",
                           "debugging", "debugging-method",
-                          "job-user-id", "api-access-token",
+                          "job-user-id", "api-access-token", "job-organization-id", "organization-id",
                           "algorithm-type-name", "algorithm-language", "algorithm-location",
                           "parameters", "intrinio-username", "intrinio-password", "ema-fast", "ema-slow"]
 
@@ -237,16 +220,11 @@ class LeanConfigManager:
             config["debugging"] = False
             config["debugging-method"] = "LocalCmdline"
 
-        from lean.components.util.organization_manager import get_organization
+        self.configure_local_execution(config)
+        config["project-id"] = self._project_config_manager.get_project_id_from_project_config(
+            algorithm_file.parent if algorithm_file else None)
 
-        # The following key -> value pairs are added to the config unless they are already set by the user
         config_defaults = {
-            "job-user-id": self._cli_config_manager.user_id.get_value(default="0"),
-            "api-access-token": self._cli_config_manager.api_token.get_value(default=""),
-            "job-organization-id": get_organization(config),
-            "project-id": self._project_config_manager.get_project_id_from_project_config(
-                algorithm_file.parent if algorithm_file else None),
-
             "ib-host": "127.0.0.1",
             "ib-port": "4002",
             "ib-tws-dir": "/root/Jts",
@@ -259,7 +237,7 @@ class LeanConfigManager:
                 config[key] = value
 
         if algorithm_file and len(algorithm_file.name) > 0:
-            config.get("job-project-id", self._project_config_manager.get_local_id(algorithm_file.parent))
+            config["job-project-id"] = abs(config["project-id"])
 
             if algorithm_file.name.endswith(".py"):
                 config["algorithm-type-name"] = algorithm_file.name.split(".")[0]
@@ -293,23 +271,20 @@ class LeanConfigManager:
 
         return config
 
-    def configure_data_purchase_limit(self, lean_config: Dict[str, Any], data_purchase_limit: Optional[int]) -> None:
-        """Updates the data purchase limit in the Lean config.
-
-        Logs a warning if the historical data provider is not configured to download from QuantConnect.
-
-        :param lean_config: the Lean config dict to update
-        :param data_purchase_limit: the data purchase limit provided by the user, or None if no such limit was provided
-        """
-        if data_purchase_limit is None:
-            return
-
-        if lean_config.get("data-provider", None) != "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider":
-            self._logger.warn(
-                "--data-purchase-limit is ignored because the historical data provider is not set to download from the QuantConnect API, use --download-data to set that up")
-            return
-
-        lean_config["data-purchase-limit"] = data_purchase_limit
+    @staticmethod
+    def configure_local_execution(config: Dict[str, Any]) -> None:
+        """Ignore account settings inherited from older workspaces and environment overrides."""
+        for settings in [config, *config.get("environments", {}).values()]:
+            for key in ("job-user-id", "api-access-token", "job-organization-id", "organization-id",
+                        "user-id", "api-token", "data-purchase-limit", "cloud-id"):
+                settings.pop(key, None)
+            if settings is not config:
+                settings.pop("project-id", None)
+                settings.pop("job-project-id", None)
+            if settings.get("data-provider") in ("ApiDataProvider", "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider"):
+                settings["data-provider"] = "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
+            if settings.get("messaging-handler") == "QuantConnect.LeanCloud.Messaging.MessagingHandler":
+                settings["messaging-handler"] = "QuantConnect.Messaging.Messaging"
 
     def get_lean_config(self) -> Dict[str, Any]:
         """Reads the Lean config into a dict.

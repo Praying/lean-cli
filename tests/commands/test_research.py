@@ -61,14 +61,13 @@ def test_research_mounts_lean_config_to_notebooks_directory_as_well() -> None:
                kwargs["mounts"])
 
 
-def test_research_adds_credentials_to_project_config() -> None:
+def test_research_excludes_legacy_credentials_from_mounted_config() -> None:
     create_fake_lean_cli_directory()
 
     docker_manager = mock.MagicMock()
     container.initialize(docker_manager)
 
-    container.cli_config_manager.user_id.set_value("123")
-    container.cli_config_manager.api_token.set_value("456")
+    container.lean_config_manager.set_properties({"job-user-id": "123", "api-access-token": "456"})
 
     result = CliRunner().invoke(lean, ["research", "Python Project"])
 
@@ -82,8 +81,8 @@ def test_research_adds_credentials_to_project_config() -> None:
     with open(mount["Source"]) as file:
         config = json.load(file)
 
-    assert config["job-user-id"] == "123"
-    assert config["api-access-token"] == "456"
+    assert "job-user-id" not in config
+    assert "api-access-token" not in config
 
 
 def test_research_mounts_data_directory() -> None:
@@ -266,7 +265,7 @@ def test_research_runs_lean_container_with_paths_to_mount() -> None:
     container.initialize(docker_manager)
 
     with mock.patch.object(JsonModule, "get_paths_to_mount", return_value={"some-config": "/path/to/file.json"}):
-        result = CliRunner().invoke(lean, ["research", "Python Project", "--data-provider-historical", "QuantConnect"])
+        result = CliRunner().invoke(lean, ["research", "Python Project", "--data-provider-historical", "Local"])
 
     assert result.exit_code == 0
 

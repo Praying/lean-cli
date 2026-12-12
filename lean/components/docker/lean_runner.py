@@ -14,7 +14,6 @@
 from pathlib import Path
 from typing import Any, Dict, Optional, List
 
-from lean.components.cloud.module_manager import ModuleManager
 from lean.components.config.lean_config_manager import LeanConfigManager
 from lean.components.config.output_config_manager import OutputConfigManager
 from lean.components.config.project_config_manager import ProjectConfigManager
@@ -23,7 +22,7 @@ from lean.components.util.logger import Logger
 from lean.components.util.project_manager import ProjectManager
 from lean.components.util.temp_manager import TempManager
 from lean.components.util.xml_manager import XMLManager
-from lean.constants import MODULES_DIRECTORY, LEAN_ROOT_PATH, DEFAULT_DATA_DIRECTORY_NAME, \
+from lean.constants import LEAN_ROOT_PATH, DEFAULT_DATA_DIRECTORY_NAME, \
     DEFAULT_LEAN_DOTNET_FRAMEWORK, DEFAULT_LEAN_PYTHON_VERSION
 from lean.constants import DOCKER_PYTHON_SITE_PACKAGES_PATH
 from lean.models.docker import DockerImage
@@ -38,7 +37,6 @@ class LeanRunner:
                  lean_config_manager: LeanConfigManager,
                  output_config_manager: OutputConfigManager,
                  docker_manager: DockerManager,
-                 module_manager: ModuleManager,
                  project_manager: ProjectManager,
                  temp_manager: TempManager,
                  xml_manager: XMLManager) -> None:
@@ -49,7 +47,6 @@ class LeanRunner:
         :param lean_config_manager: the LeanConfigManager instance to retrieve Lean configuration from
         :param output_config_manager: the OutputConfigManager instance to retrieve backtest/live configuration from
         :param docker_manager: the DockerManager instance which is used to interact with Docker
-        :param module_manager: the ModuleManager instance to retrieve the installed modules from
         :param project_manager: the ProjectManager instance to use for copying source code to output directories
         :param temp_manager: the TempManager instance to use for creating temporary directories
         :param xml_manager: the XMLManager instance to use for reading/writing XML files
@@ -59,7 +56,6 @@ class LeanRunner:
         self._lean_config_manager = lean_config_manager
         self._output_config_manager = output_config_manager
         self._docker_manager = docker_manager
-        self._module_manager = module_manager
         self._project_manager = project_manager
         self._temp_manager = temp_manager
         self._xml_manager = xml_manager
@@ -202,7 +198,7 @@ class LeanRunner:
         project_config = self._project_config_manager.get_project_config(project_dir)
         docker_project_config = project_config.get("docker", {})
 
-        # Force the use of the LocalDisk map/factor providers if no recent zip present and not using ApiDataProvider
+        # Force the use of the LocalDisk map/factor providers if no recent zip present
         data_dir = self._lean_config_manager.get_data_directory()
         self._handle_data_providers(lean_config, data_dir)
 
@@ -225,13 +221,8 @@ class LeanRunner:
 
         lean_config = self._replace_localhost_with_docker_host(lean_config)
 
-        # Set up modules
-        set_up_common_csharp_options_called = self._setup_installed_packages(run_options, image, lean_config)
-
         # Set up language-specific run options
-        self.setup_language_specific_run_options(run_options, project_dir, algorithm_file,
-                                                 set_up_common_csharp_options_called, release,
-                                                 image)
+        self.setup_language_specific_run_options(run_options, project_dir, algorithm_file, release, image)
 
         self._mount_lean_config_and_finalize(run_options, lean_config, output_dir)
 
@@ -241,8 +232,6 @@ class LeanRunner:
                                              lean_config: Dict[str, Any],
                                              debugging_method: Optional[DebuggingMethod],
                                              detach: bool,
-                                             image: DockerImage,
-                                             target_path: str,
                                              paths_to_mount: Optional[Dict[str, str]] = None,
                                              config_local_path: Path = None) -> Dict[str, Any]:
         """Creates a basic Docker config to run the engine with.
@@ -252,15 +241,13 @@ class LeanRunner:
         :param lean_config: the LEAN configuration to use
         :param debugging_method: the debugging method if debugging needs to be enabled, None if not
         :param detach: whether LEAN should run in a detached container
-        :param image: The docker image that will be used
-        :param target_path: The target path inside the Docker container where the C# project should be located.
         :param paths_to_mount: additional paths to mount to the container
         :param config_local_path: optional config local path
         :return: the Docker configuration containing basic configuration to run Lean
         """
 
         docker_project_config = {"docker": {}}
-        # Force the use of the LocalDisk map/factor providers if no recent zip present and not using ApiDataProvider
+        # Force the use of the LocalDisk map/factor providers if no recent zip present
         data_dir = self._lean_config_manager.get_data_directory()
         self._handle_data_providers(lean_config, data_dir)
 
@@ -279,9 +266,6 @@ class LeanRunner:
         self._mount_common_directories(run_options, paths_to_mount, lean_config, data_dir, storage_dir, None, None)
 
         lean_config = self._replace_localhost_with_docker_host(lean_config)
-
-        # Set up modules
-        self._setup_installed_packages(run_options, image, lean_config, target_path)
 
         self._mount_lean_config_and_finalize(run_options, lean_config, None, config_local_path)
 
@@ -325,39 +309,6 @@ class LeanRunner:
                 environment = lean_config["environments"][lean_config["environment"]]
                 if "live-mode-brokerage" in environment:
                     output_config.set("brokerage", environment["live-mode-brokerage"].split(".")[-1])
-
-    def _setup_installed_packages(self, run_options: Dict[str, Any], image: DockerImage,
-                                  lean_config: Dict[str, Any], target_path: str = "/Lean/Launcher/bin/Debug"):
-        """Sets up installed packages."""
-        installed_packages = self._module_manager.get_installed_packages()
-        if installed_packages:
-            self._logger.debug(f"LeanRunner._setup_installed_packages(): installed packages {len(installed_packages)}")
-            self.set_up_common_csharp_options(run_options, target_path)
-
-            # Mount the modules directory
-            run_options["volumes"][MODULES_DIRECTORY] = {"bind": "/Modules", "mode": "ro"}
-
-            # Add the modules directory as a NuGet source root
-            run_options["commands"].append("dotnet nuget add source /Modules")
-            # Create a C# project used to resolve the dependencies of the modules
-            run_options["commands"].append("mkdir /ModulesProject")
-            run_options["commands"].append("dotnet new sln -o /ModulesProject")
-
-            framework_ver = self._docker_manager.get_image_label(image, 'target_framework', DEFAULT_LEAN_DOTNET_FRAMEWORK)
-            run_options["commands"].append(f"dotnet new classlib -o /ModulesProject -f {framework_ver} --no-restore")
-            run_options["commands"].append("rm /ModulesProject/Class1.cs")
-
-            # Add all modules to the project, automatically resolving all dependencies
-            for package in installed_packages:
-                self._logger.debug(f"LeanRunner._setup_installed_packages(): Adding module {package} to the project")
-                run_options["commands"].append(f"rm -rf /root/.nuget/packages/{package.name.lower()}")
-                self._ensure_iqconnect_running(lean_config, package.name)
-                run_options["commands"].append(f"dotnet add /ModulesProject package {package.name} --version {package.version}")
-
-            # Copy all module files to /Lean/Launcher/bin/Debug, but don't overwrite anything that already exists
-            run_options["commands"].append("python /copy_csharp_dependencies.py /Compile/obj/ModulesProject/project.assets.json")
-
-        return bool(installed_packages)
 
     def _mount_common_directories(self,
                                   run_options: Dict[str, Any],
@@ -474,19 +425,28 @@ class LeanRunner:
 
     def _handle_data_providers(self, lean_config: Dict[str, Any], data_dir: Path):
         """Handles data provider logic."""
-        if lean_config.get("data-provider", None) != "QuantConnect.Lean.Engine.DataFeeds.ApiDataProvider":
-            self._force_disk_provider_if_necessary(lean_config,
-                                                   "map-file-provider",
-                                                   "QuantConnect.Data.Auxiliary.LocalZipMapFileProvider",
-                                                   "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider",
-                                                   data_dir,
-                                                   "map_files")
-            self._force_disk_provider_if_necessary(lean_config,
-                                                   "factor-file-provider",
-                                                   "QuantConnect.Data.Auxiliary.LocalZipFactorFileProvider",
-                                                   "QuantConnect.Data.Auxiliary.LocalDiskFactorFileProvider",
-                                                   data_dir,
-                                                   "factor_files")
+        LeanConfigManager.configure_local_execution(lean_config)
+        environment = lean_config.get("environments", {}).get(lean_config.get("environment"), {})
+        active = {**lean_config, **environment}
+        # A previous download can leave IQFeed settings in lean.json even when local data is selected.
+        handlers = [active.get("data-queue-handler"), active.get("history-provider")]
+        if active.get("data-provider") == "QuantConnect.Lean.Engine.DataFeeds.DownloaderDataProvider":
+            handlers.append(active.get("data-downloader"))
+        if any("IQFeed" in str(handler) for handler in handlers):
+            self._ensure_iqconnect_running(active)
+
+        self._force_disk_provider_if_necessary(lean_config,
+                                               "map-file-provider",
+                                               "QuantConnect.Data.Auxiliary.LocalZipMapFileProvider",
+                                               "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider",
+                                               data_dir,
+                                               "map_files")
+        self._force_disk_provider_if_necessary(lean_config,
+                                               "factor-file-provider",
+                                               "QuantConnect.Data.Auxiliary.LocalZipFactorFileProvider",
+                                               "QuantConnect.Data.Auxiliary.LocalDiskFactorFileProvider",
+                                               data_dir,
+                                               "factor_files")
 
     def set_up_python_options(self, project_dir: Path, run_options: Dict[str, Any], image: DockerImage) -> None:
         """Sets up Docker run options specific to Python projects.
@@ -907,13 +867,12 @@ for library_id, library_data in project_assets["targets"][project_target].items(
         lean_config[config_key] = disk_provider
 
     def setup_language_specific_run_options(self, run_options, project_dir, algorithm_file,
-                                            set_up_common_csharp_options_called, release, image: DockerImage) -> None:
+                                            release, image: DockerImage) -> None:
         # Set up language-specific run options
         if algorithm_file.name.endswith(".py"):
             self.set_up_python_options(project_dir, run_options, image)
         else:
-            if not set_up_common_csharp_options_called:
-                self.set_up_common_csharp_options(run_options)
+            self.set_up_common_csharp_options(run_options)
             self.set_up_csharp_options(project_dir, run_options, release, image)
 
     def format_error_before_logging(self, chunk: str):
@@ -1021,20 +980,8 @@ for library_id, library_data in project_assets["targets"][project_target].items(
                         read_only = mount["read_only"]
                     target.append(Mount(target=mount["target"], source=mount["source"], type="bind", read_only=read_only))
 
-    def _ensure_iqconnect_running(self, lean_config: Dict[str, Any], data_provider_package_name: str) -> None:
-        """
-        Starts the IQConnect client if the given data provider is IQFeed.
-
-        :param lean_config: The LEAN configuration dictionary to use.
-        :param data_provider_package_name: The fully qualified name of the data provider or data downloader.
-        """
-
-        if data_provider_package_name != "QuantConnect.Lean.DataSource.IQFeed":
-            self._logger.debug(
-                f"Skipped starting IQConnect: data provider '{data_provider_package_name}' is not IQFeed."
-            )
-            return
-
+    def _ensure_iqconnect_running(self, lean_config: Dict[str, Any]) -> None:
+        """Start the local IQConnect client for IQFeed."""
         args = [
             lean_config["iqfeed-iqconnect"],
             "-product", lean_config["iqfeed-productName"],

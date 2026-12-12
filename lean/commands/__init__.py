@@ -14,7 +14,6 @@
 from lean.commands.lean import lean
 from lean.commands.backtest import backtest
 from lean.commands.build import build
-from lean.commands.cloud import cloud
 from lean.commands.config import config
 from lean.commands.create_project import create_project
 from lean.commands.delete_project import delete_project
@@ -24,28 +23,19 @@ from lean.commands.encrypt import encrypt
 from lean.commands.init import init
 from lean.commands.library import library
 from lean.commands.live.live import live
-from lean.commands.login import login
-from lean.commands.logout import logout
 from lean.commands.logs import logs
 from lean.commands.optimize import optimize
 from lean.commands.report import report
 from lean.commands.research import research
-from lean.commands.whoami import whoami
-from lean.commands.gui import gui
 from lean.commands.ui import ui
 from lean.commands.object_store import object_store
-from lean.commands.private_cloud import private_cloud
 
 lean.add_command(config)
-lean.add_command(cloud)
 lean.add_command(data)
 lean.add_command(decrypt)
 lean.add_command(encrypt)
 lean.add_command(library)
 lean.add_command(live)
-lean.add_command(login)
-lean.add_command(logout)
-lean.add_command(whoami)
 lean.add_command(init)
 lean.add_command(create_project)
 lean.add_command(delete_project)
@@ -55,7 +45,5 @@ lean.add_command(research)
 lean.add_command(report)
 lean.add_command(build)
 lean.add_command(logs)
-lean.add_command(gui)
 lean.add_command(ui)
 lean.add_command(object_store)
-lean.add_command(private_cloud)

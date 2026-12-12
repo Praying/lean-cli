@@ -23,9 +23,6 @@ from lean.models.errors import MoreInfoError
 def get(key: str) -> None:
     """Get the current value of a configurable option.
 
-    Sensitive options like credentials cannot be retrieved this way for security reasons.
-    Please open ~/.lean/credentials if you want to see your currently stored credentials.
-
     Run `lean config list` to show all available options.
     """
     cli_config_manager = container.cli_config_manager

@@ -14,22 +14,16 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest import mock
+from typing import Any, Dict, Optional
 
-import pytest
 
-from lean.components.api.backtest_client import BacktestClient
-from lean.container import container
-from lean.models.api import QCBacktest
-from lean.ui.results import (CloudBacktest, LocalBacktest, list_cloud_backtests, list_local_backtests,
-                             parse_cloud_backtest, parse_local_result, parse_order, sort_newest_first)
+from lean.ui.results import (LocalBacktest, list_local_backtests,
+                             parse_local_result, parse_order)
 
 # 2013-10-07 04:00 UTC to 2013-10-11 20:00 UTC, like the sample data backtests
 START = 1381118400
 END = 1381521600
 
-BACKTEST_ID = "c9c84362d35b5ab2e8bd457446b74d58"
 
 
 def create_equity_chart(points: int = 5) -> Dict[str, Any]:
@@ -86,55 +80,6 @@ def create_local_backtest(project_dir: Path, name: str, result: Optional[Dict[st
         "2026-10-08T20:01:01Z TRACE:: AlgorithmManager.Run(): Begin DataStream - Start: 10/7/2013 12:00:00 AM "
         "Stop: 10/11/2013 11:59:59 PM Time: 10/4/2013 3:30:00 PM Warmup: True\n")
     return output_dir
-
-
-def create_cloud_backtest(status: str = "Completed.", completed: bool = True, progress: float = 1.0) -> Dict[str, Any]:
-    """Returns a backtest as the backtests/read endpoint returns it, without chart data."""
-    return {"backtestId": BACKTEST_ID, "projectId": 123, "name": "Logical Red Monkey", "status": status,
-            "completed": completed,
-            "progress": progress, "created": "2026-10-08 19:45:10", "error": None,
-            "backtestStart": "2013-10-07 00:00:00", "backtestEnd": "2013-10-11 23:59:59",
-            "charts": {"Strategy Equity": {"name": "Strategy Equity", "series": {}}},
-            "statistics": {"Net Profit": "136.589%"}, "runtimeStatistics": {"Equity": "$236,588.97"},
-            "parameterSet": {"roc_window": "150"}}
-
-
-def create_cloud_orders(count: int, first_id: int = 1) -> List[Dict[str, Any]]:
-    return [dict(create_orders()["1"], id=first_id + i) for i in range(count)]
-
-
-def mock_cloud_api(backtest: Dict[str, Any], orders: int = 0, logs: int = 0,
-                   order_list: Optional[List[Dict[str, Any]]] = None) -> mock.Mock:
-    """Makes the API client answer the backtest endpoints, paging orders and logs like the API.
-
-    Pass order_list to change the orders the API returns while a test runs.
-    """
-    order_list = order_list if order_list is not None else create_cloud_orders(orders)
-    log_lines = [f"line {i}" for i in range(logs)]
-
-    def get(endpoint: str, parameters: Dict[str, Any]) -> Dict[str, Any]:
-        assert endpoint == "backtests/read"
-        return {"backtest": backtest}
-
-    def post(endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        if endpoint == "backtests/chart/read":
-            assert payload["name"] == "Strategy Equity"
-            return {"chart": create_equity_chart()}
-        if endpoint == "backtests/orders/read":
-            assert payload["end"] - payload["start"] <= 100
-            return {"orders": order_list[payload["start"]:payload["end"]], "length": len(order_list)}
-        if endpoint == "backtests/read/log":
-            assert payload["end"] - payload["start"] <= 200
-            return {"logs": log_lines[payload["start"]:payload["end"]], "length": len(log_lines)}
-        if endpoint == "backtests/list":
-            return {"backtests": [{"backtestId": "a" * 32, "name": "Older", "created": "2026-01-01 10:00:00"},
-                                  {"backtestId": "b" * 32, "name": "Newer", "created": "2026-10-08 19:45:10"}]}
-        raise AssertionError(f"Unexpected endpoint {endpoint}")
-
-    container.api_client.get = mock.Mock(side_effect=get)
-    container.api_client.post = mock.Mock(side_effect=post)
-    container.api_client.backtests = BacktestClient(container.api_client)
-    return container.api_client.post
 
 
 def test_parse_local_result_reads_equity_closes() -> None:
@@ -247,143 +192,3 @@ def test_list_local_backtests_returns_newest_first() -> None:
     assert names == ["2026-10-09_09-30-00", "2026-10-08_16-00-57", "2026-01-01_00-00-00"]
     assert list_local_backtests(Path.cwd() / "Missing") == []
     assert list_local_backtests(None) == []
-
-
-def test_parse_cloud_backtest() -> None:
-    result = parse_cloud_backtest(QCBacktest(**create_cloud_backtest()), {"Strategy Equity": create_equity_chart()})
-
-    assert result.name == "Logical Red Monkey"
-    assert (result.status, result.finished, result.progress) == ("Completed", True, 1.0)
-    assert result.statistics == {"Net Profit": "136.589%"}
-    assert result.parameters == {"roc_window": "150"}
-    assert result.equity[-1] == (END, 100040)
-    assert result.start == datetime(2013, 10, 7, tzinfo=timezone.utc)
-
-
-def test_parse_cloud_backtest_accepts_empty_charts_and_dates() -> None:
-    backtest = dict(create_cloud_backtest(status="In Queue...", completed=False, progress=0.0),
-                    charts=[], backtestStart="", backtestEnd=None)
-
-    result = parse_cloud_backtest(QCBacktest(**backtest), {})
-
-    assert (result.status, result.start, result.end, result.equity) == ("In Queue", None, None, [])
-
-
-def test_cloud_backtest_without_charts_yet_loads_the_summary() -> None:
-    post = mock_cloud_api(dict(create_cloud_backtest(completed=False, progress=0.1), charts=[]))
-
-    result = CloudBacktest(123, BACKTEST_ID).load()
-
-    assert result.progress == 0.1
-    assert all(c.args[0] != "backtests/chart/read" for c in post.call_args_list)
-
-
-def test_parse_cloud_backtest_is_not_finished_until_its_statistics_arrive() -> None:
-    backtest = dict(create_cloud_backtest(), statistics=[], runtimeStatistics=None)
-
-    result = parse_cloud_backtest(QCBacktest(**backtest), {})
-
-    assert result.finished is False
-
-
-def test_parse_cloud_backtest_while_running_uses_reported_progress() -> None:
-    backtest = create_cloud_backtest(status="Running", completed=False, progress=0.42)
-    backtest["statistics"] = []
-
-    result = parse_cloud_backtest(QCBacktest(**backtest), {})
-
-    assert (result.finished, result.progress) == (False, 0.42)
-    assert result.statistics == {}
-    assert result.equity == []
-
-
-def test_cloud_backtest_loads_the_backtest_and_only_its_equity_chart() -> None:
-    post = mock_cloud_api(create_cloud_backtest())
-
-    result = CloudBacktest(123, BACKTEST_ID).load()
-
-    assert result.equity[-1] == (END, 100040)
-    chart_requests = [c for c in post.call_args_list if c.args[0] == "backtests/chart/read"]
-    assert len(chart_requests) == 1
-    assert chart_requests[0].args[1]["start"] == int(datetime(2013, 10, 7, tzinfo=timezone.utc).timestamp())
-
-
-def test_cloud_backtest_without_a_chart_yet_loads_the_summary() -> None:
-    backtest = create_cloud_backtest(status="In Queue...", completed=False, progress=0)
-    backtest["charts"] = {}
-    post = mock_cloud_api(backtest)
-
-    result = CloudBacktest(123, BACKTEST_ID).load()
-
-    assert result.status == "In Queue"
-    assert result.equity == []
-    assert all(c.args[0] != "backtests/chart/read" for c in post.call_args_list)
-
-
-def test_cloud_backtest_loads_one_page_of_orders_with_the_total() -> None:
-    post = mock_cloud_api(create_cloud_backtest(), orders=250)
-
-    orders, total = CloudBacktest(123, BACKTEST_ID).load_orders(100, 200)
-
-    assert [o.id for o in orders] == list(range(101, 201))
-    assert total == 250
-    assert post.call_count == 1
-
-
-def test_cloud_backtest_never_asks_for_more_than_a_page_of_orders() -> None:
-    post = mock_cloud_api(create_cloud_backtest(), orders=250)
-
-    orders, _ = CloudBacktest(123, BACKTEST_ID).load_orders(0, 1000)
-
-    assert len(orders) == 100
-    assert post.call_args.args[1]["end"] == 100
-
-
-def test_cloud_backtest_reads_the_last_log_lines() -> None:
-    mock_cloud_api(create_cloud_backtest(), logs=2500)
-
-    lines = CloudBacktest(123, BACKTEST_ID).load_log()
-
-    assert len(lines) == 2000
-    assert (lines[0], lines[-1]) == ("line 500", "line 2499")
-
-
-def test_list_cloud_backtests_returns_newest_first() -> None:
-    mock_cloud_api(create_cloud_backtest())
-
-    backtests = list_cloud_backtests(123)
-
-    assert [b.name for b in backtests] == ["Newer", "Older"]
-    assert backtests[0].created == datetime(2026, 10, 8, 19, 45, 10, tzinfo=timezone.utc)
-
-
-def test_sort_newest_first_mixes_local_and_cloud_backtests() -> None:
-    local = LocalBacktest(Path("backtests") / "2026-05-01_12-00-00")
-    cloud: List = [CloudBacktest(1, "a" * 32, "Old", datetime(2025, 1, 1, tzinfo=timezone.utc)),
-                   CloudBacktest(1, "b" * 32, "New", datetime(2026, 10, 1, tzinfo=timezone.utc))]
-
-    assert [b.name for b in sort_newest_first([local] + cloud)] == ["New", "2026-05-01_12-00-00", "Old"]
-
-
-def test_cloud_backtest_waits_while_the_api_prepares_the_orders() -> None:
-    post = mock_cloud_api(create_cloud_backtest(), orders=3)
-    serve = post.side_effect
-    answers = iter([{"status": "loading", "progress": 0.0, "success": True}] * 2)
-    post.side_effect = lambda endpoint, payload: next(answers, None) or serve(endpoint, payload)
-
-    with mock.patch.object(BacktestClient, "_LOADING_DELAY_SECONDS", 0):
-        orders, total = CloudBacktest(123, BACKTEST_ID).load_orders(0, 100)
-
-    assert (len(orders), total) == (3, 3)
-    assert post.call_count == 3
-
-
-def test_cloud_backtest_gives_up_when_the_api_keeps_loading() -> None:
-    container.api_client.post = mock.Mock(return_value={"status": "loading", "progress": 0.5, "success": True})
-    container.api_client.backtests = BacktestClient(container.api_client)
-
-    with mock.patch.object(BacktestClient, "_LOADING_DELAY_SECONDS", 0), \
-            pytest.raises(RuntimeError, match="still preparing"):
-        CloudBacktest(123, BACKTEST_ID).load_orders(0, 100)
-
-    assert container.api_client.post.call_count == 30

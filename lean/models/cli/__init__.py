@@ -10,35 +10,32 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+
+from json import load
+from pathlib import Path
 from typing import List
 
-from lean.constants import MODULE_BROKERAGE, MODULE_TYPE, MODULE_PLATFORM, MODULE_CLI_PLATFORM, \
-    MODULE_DATA_DOWNLOADER, MODULE_HISTORY_PROVIDER, MODULE_DATA_QUEUE_HANDLER, MODULE_ADDON, MODULE_COMPUTE
-from lean.models import json_modules
+from lean.constants import MODULE_BROKERAGE, MODULE_TYPE, MODULE_CLI_PLATFORM, \
+    MODULE_DATA_DOWNLOADER, MODULE_HISTORY_PROVIDER, MODULE_DATA_QUEUE_HANDLER
 from lean.models.json_module import JsonModule
 
 # load the modules
 cli_brokerages: List[JsonModule] = []
-cli_addon_modules: List[JsonModule] = []
 cli_data_downloaders: List[JsonModule] = []
 cli_history_provider: List[JsonModule] = []
 cli_data_queue_handlers: List[JsonModule] = []
-cli_compute: List[JsonModule] = []
+
+# Local provider definitions adapted from QuantConnect's CLI modules-1.15.json.
+with Path(__file__).with_name("providers.json").open(encoding="utf-8") as file:
+    json_modules = load(file)
 
 for json_module in json_modules:
     module_type = json_module[MODULE_TYPE]
-    platform = json_module[MODULE_PLATFORM]
-
-    if MODULE_CLI_PLATFORM in platform:
-        if MODULE_BROKERAGE in module_type:
-            cli_brokerages.append(JsonModule(json_module, MODULE_BROKERAGE, MODULE_CLI_PLATFORM))
-        if MODULE_DATA_DOWNLOADER in module_type:
-            cli_data_downloaders.append(JsonModule(json_module, MODULE_DATA_DOWNLOADER, MODULE_CLI_PLATFORM))
-        if MODULE_HISTORY_PROVIDER in module_type:
-            cli_history_provider.append(JsonModule(json_module, MODULE_HISTORY_PROVIDER, MODULE_CLI_PLATFORM))
-        if MODULE_DATA_QUEUE_HANDLER in module_type:
-            cli_data_queue_handlers.append(JsonModule(json_module, MODULE_DATA_QUEUE_HANDLER, MODULE_CLI_PLATFORM))
-        if MODULE_ADDON in module_type:
-            cli_addon_modules.append(JsonModule(json_module, MODULE_ADDON, MODULE_CLI_PLATFORM))
-        if MODULE_COMPUTE in module_type:
-            cli_compute.append(JsonModule(json_module, MODULE_COMPUTE, MODULE_CLI_PLATFORM))
+    if MODULE_BROKERAGE in module_type:
+        cli_brokerages.append(JsonModule(json_module, MODULE_BROKERAGE, MODULE_CLI_PLATFORM))
+    if MODULE_DATA_DOWNLOADER in module_type:
+        cli_data_downloaders.append(JsonModule(json_module, MODULE_DATA_DOWNLOADER, MODULE_CLI_PLATFORM))
+    if MODULE_HISTORY_PROVIDER in module_type:
+        cli_history_provider.append(JsonModule(json_module, MODULE_HISTORY_PROVIDER, MODULE_CLI_PLATFORM))
+    if MODULE_DATA_QUEUE_HANDLER in module_type:
+        cli_data_queue_handlers.append(JsonModule(json_module, MODULE_DATA_QUEUE_HANDLER, MODULE_CLI_PLATFORM))

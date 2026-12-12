@@ -42,13 +42,19 @@ def decrypt(project: Path,
     from lean.components.util.encryption_helper import get_and_validate_user_input_encryption_key
     decryption_key = get_and_validate_user_input_encryption_key(key, decryption_key)
 
-    organization_id = container.organization_manager.try_get_working_organization_id()
+    salt = project_config.get("encryption-salt")
+    if salt is None:
+        # Older CLI versions used the workspace organization ID as the key derivation salt.
+        config = container.lean_config_manager.get_lean_config()
+        salt = config.get("job-organization-id") or config.get("organization-id")
+        if not salt:
+            raise RuntimeError("Legacy encrypted projects need the original organization-id in lean.json")
 
     source_files = project_manager.get_source_files(project)
     try:
         from lean.components.util.encryption_helper import get_decrypted_file_content_for_local_project
         decrypted_data = get_decrypted_file_content_for_local_project(project,
-                                source_files, decryption_key, project_config_manager, organization_id)
+                                source_files, decryption_key, project_config_manager, salt)
     except Exception as e:
         raise RuntimeError(f"Could not decrypt project {project}: {e}")
 
@@ -56,6 +62,7 @@ def decrypt(project: Path,
         with open(file, 'w', encoding="utf-8") as f:
             f.write(decrypted)
 
+    project_config.delete("encryption-salt")
     # Mark the project as decrypted
     project_config.set('encrypted', False)
     project_config.delete('encryption-key-path')

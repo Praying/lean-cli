@@ -12,11 +12,19 @@
 # limitations under the License.
 
 from pathlib import Path
+
+import pytest
 from click.testing import CliRunner
 
 from lean.commands import lean
 from tests.test_helpers import create_fake_lean_cli_directory
 from lean.container import container
+
+
+@pytest.fixture(autouse=True)
+def fixed_salt(monkeypatch):
+    # Keep the known ciphertext vectors comparable with the original workspace salt.
+    monkeypatch.setattr("secrets.token_hex", lambda size: "abc")
 
 
 def test_encrypt_encrypts_file_in_case_project_not_in_encrypt_state() -> None:

@@ -42,13 +42,6 @@ def _check_docker_output(chunk: str, port: int) -> None:
               default="Local",
               help="Update the Lean configuration file to retrieve data from the given historical provider")
 @options_from_json(get_configs_for_options("research"))
-@option("--download-data",
-              is_flag=True,
-              default=False,
-              help=f"Update the Lean configuration file to download data from the QuantConnect API, alias for --data-provider-historical QuantConnect")
-@option("--data-purchase-limit",
-              type=int,
-              help="The maximum amount of QCC to spend on downloading data during the research session when using QuantConnect as historical data provider")
 @option("--detach", "-d",
               is_flag=True,
               default=False,
@@ -78,8 +71,6 @@ def _check_docker_output(chunk: str, port: int) -> None:
 def research(project: Path,
              port: int,
              data_provider_historical: Optional[str],
-             download_data: bool,
-             data_purchase_limit: Optional[int],
              detach: bool,
              no_open: bool,
              image: Optional[str],
@@ -122,23 +113,15 @@ def research(project: Path,
     lean_config["composer-dll-directory"] = LEAN_ROOT_PATH
     lean_config["research-object-store-name"] = algorithm_name
 
-    if download_data:
-        data_provider_historical = "QuantConnect"
-
-    research_image, container_module_version, project_config = container.manage_docker_image(image, update, no_update,
-                                                                                             algorithm_file.parent,
-                                                                                             False)
+    research_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent, False)
 
     paths_to_mount = None
 
     if data_provider_historical is not None:
-        organization_id = container.organization_manager.try_get_working_organization_id()
         data_provider = non_interactive_config_build_for_name(lean_config, data_provider_historical,
                                                               cli_data_downloaders, kwargs, logger, environment_name)
-        data_provider.ensure_module_installed(organization_id, container_module_version)
         container.lean_config_manager.set_properties(data_provider.get_settings())
         paths_to_mount = data_provider.get_paths_to_mount()
-    lean_config_manager.configure_data_purchase_limit(lean_config, data_purchase_limit)
 
     lean_runner = container.lean_runner
     temp_manager = container.temp_manager

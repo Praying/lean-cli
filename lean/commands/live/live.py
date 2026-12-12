@@ -23,7 +23,7 @@ from lean.container import container
 def live() -> None:
     """Interact with the local machine."""
     # This method is intentionally empty
-    # It is used as the command group for all `lean cloud <command>` commands
+    # It is used as the command group for all `lean live <command>` commands
     pass
 
 
