@@ -128,6 +128,8 @@ class OptimizerConfigManager:
         :param target: the target given by the user
         :return: the target in a way it can be passed to the optimizer
         """
+        if target.replace(" ", "").lower() == "netprofit":
+            return "TotalPerformance.PortfolioStatistics.TotalNetProfit"
         if "." in target:
             return target
         from re import sub

@@ -31,12 +31,13 @@ from lean.components.util.platform_manager import PlatformManager
 from lean.components.util.project_manager import ProjectManager
 from lean.components.util.temp_manager import TempManager
 from lean.components.util.xml_manager import XMLManager
-from lean.constants import DEFAULT_ENGINE_IMAGE, LEAN_ROOT_PATH, DEFAULT_DATA_DIRECTORY_NAME, DEFAULT_LEAN_DOTNET_FRAMEWORK
+from lean.constants import LEAN_ROOT_PATH, DEFAULT_DATA_DIRECTORY_NAME, DEFAULT_LEAN_DOTNET_FRAMEWORK
 from lean.models.utils import DebuggingMethod
 from lean.models.docker import DockerImage
 from tests.test_helpers import create_fake_lean_cli_directory, run_bash_recording_calls
 
-ENGINE_IMAGE = DockerImage.parse(DEFAULT_ENGINE_IMAGE)
+# This suite exercises in-container SDK compilation, not the runtime-only local image.
+ENGINE_IMAGE = DockerImage.parse("example/sdk:latest")
 
 
 def _generate_file(file: Path, content: str) -> None:
@@ -241,6 +242,25 @@ def test_run_lean_runs_lean_container() -> None:
 
     assert args[0] == ENGINE_IMAGE
     assert any(cmd for cmd in kwargs["commands"] if cmd.endswith("dotnet QuantConnect.Lean.Launcher.dll"))
+
+
+@pytest.mark.parametrize("external_project", [True, False])
+def test_run_lean_allows_paths_outside_workspace(external_project: bool) -> None:
+    create_fake_lean_cli_directory()
+    root = Path.cwd()
+    project = root / "Python Project"
+    output = root / "output"
+    if external_project:
+        project = project.rename(root.parent / project.name)
+    else:
+        output = root.parent / "external output"
+
+    runner = create_lean_runner(mock.Mock())
+    runner.run_lean({}, "backtesting", project / "main.py", output, ENGINE_IMAGE, None, False, False)
+
+    message = runner._logger.info.call_args.args[0]
+    assert str(project if external_project else project.name) in message
+    assert str(output.name if external_project else output) in message
 
 
 def test_run_lean_mounts_config_file() -> None:

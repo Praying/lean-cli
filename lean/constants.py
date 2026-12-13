@@ -60,10 +60,10 @@ DEFAULT_DATA_DIRECTORY_NAME = "data"
 PROJECT_CONFIG_FILE_NAME = "config.json"
 
 # The default Docker image used when running the LEAN engine locally
-DEFAULT_ENGINE_IMAGE = "quantconnect/lean:latest"
+DEFAULT_ENGINE_IMAGE = "lean-local:dev"
 
 # The default Docker image used when running a Jupyter Lab environment locally
-DEFAULT_RESEARCH_IMAGE = "quantconnect/research:latest"
+DEFAULT_RESEARCH_IMAGE = "lean-local-research:dev"
 
 # When we install custom Python libraries, we first mount a volume to the user site packages directory
 # This caches the installation and makes subsequent backtests much faster

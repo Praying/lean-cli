@@ -141,6 +141,7 @@ class LeanCommand(Command):
     def __init__(self,
                  requires_lean_config: bool = False,
                  requires_docker: bool = False,
+                 supports_native: bool = False,
                  *args,
                  **kwargs):
         """Creates a new LeanCommand instance.
@@ -152,6 +153,7 @@ class LeanCommand(Command):
         """
         self._requires_lean_config = requires_lean_config
         self._requires_docker = requires_docker
+        self._supports_native = supports_native
 
         super().__init__(*args, **kwargs)
 
@@ -180,7 +182,8 @@ class LeanCommand(Command):
                         "https://www.lean.io/docs/v2/lean-cli/key-concepts/troubleshooting#02-Common-Errors"
                     )
 
-        if self._requires_docker and container.platform_manager.is_system_linux():
+        native = self._supports_native and not ctx.params.get("image") and container.cli_config_manager.lean_root.get_value()
+        if self._requires_docker and not native and container.platform_manager.is_system_linux():
             from sys import modules, executable, argv
             if "pytest" not in modules:
                 from shutil import which

@@ -440,7 +440,9 @@ brokerage_required_options = {
 }
 
 data_feed_required_options = {
-    "Interactive Brokers": brokerage_required_options["Interactive Brokers"],
+    # providers.json declares delayed data optional (default false), not a required credential.
+    "Interactive Brokers": {key: value for key, value in brokerage_required_options["Interactive Brokers"].items()
+                            if key != "ib-enable-delayed-streaming-data"},
     "Tradier": brokerage_required_options["Tradier"],
     "OANDA": brokerage_required_options["OANDA"],
     "Bitfinex": brokerage_required_options["Bitfinex"],
@@ -896,16 +898,16 @@ def test_live_forces_update_when_update_option_given() -> None:
     create_fake_lean_cli_directory()
     create_fake_environment("live-paper", True)
 
-    result = CliRunner().invoke(lean, ["live", "Python Project", "--environment", "live-paper", "--update"])
+    result = CliRunner().invoke(lean, ["live", "Python Project", "--environment", "live-paper", "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    container.docker_manager.pull_image.assert_called_once_with(ENGINE_IMAGE)
+    container.docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     container.lean_runner.run_lean.assert_called_once_with(mock.ANY,
                                                  "live-paper",
                                                  Path("Python Project/main.py").resolve(),
                                                  mock.ANY,
-                                                 ENGINE_IMAGE,
+                                                 DockerImage.parse("example/runtime:latest"),
                                                  None,
                                                  False,
                                                  False,

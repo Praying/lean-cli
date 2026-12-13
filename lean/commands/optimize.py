@@ -22,6 +22,7 @@ from lean.components.config.output_config_manager import get_output_directory_ti
 from lean.components.docker.lean_runner import LeanRunner
 from lean.constants import DEFAULT_ENGINE_IMAGE, OUTPUT_DIRECTORY_NAME_FORMAT
 from lean.container import container
+from lean.components.native_runner import NativeRunner
 from lean.models.api import QCParameter, QCBacktest
 from lean.models.click_options import options_from_json, get_configs_for_options
 from lean.models.cli import cli_data_downloaders
@@ -58,7 +59,7 @@ def _get_latest_backtest_runtime(algorithm_directory: Path) -> timedelta:
     return isoparse(timestamps[-1]) - isoparse(timestamps[0])
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--output",
               type=PathParameter(exists=False, file_okay=False, dir_okay=True),
@@ -142,7 +143,7 @@ def optimize(project: Path,
              extra_docker_config: Optional[str],
              no_update: bool,
              **kwargs) -> None:
-    """Optimize a project's parameters locally using Docker.
+    """Optimize a project's parameters locally with native binaries or Docker.
 
     \b
     If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
@@ -174,7 +175,7 @@ def optimize(project: Path,
     If --estimate is given, the optimization will not be executed.
     The runtime estimate for the optimization will be calculated and outputted.
 
-    By default the official LEAN engine image is used.
+    With lean-root configured, run native binaries unless --image is supplied.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
     """
@@ -203,7 +204,11 @@ def optimize(project: Path,
     if optimizer_config is not None and strategy is not None:
         raise RuntimeError("--optimizer-config and --strategy are mutually exclusive")
 
-    engine_image, project_config = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
+    native = NativeRunner.resolve(container, image, detach, update, loads(extra_docker_config))
+    if not native:
+        engine_image, project_config = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
+    else:
+        project_config = container.project_config_manager.get_project_config(algorithm_file.parent)
     if optimizer_config is not None:
         config = loads(optimizer_config.read_text(encoding="utf-8"))
 
@@ -254,7 +259,7 @@ def optimize(project: Path,
         max_concurrent_backtests = max(1, floor(cpu_count() / 2))
 
     config["optimizer-close-automatically"] = True
-    config["results-destination-folder"] = "/Results"
+    config["results-destination-folder"] = str(output) if native else "/Results"
 
     config_path = output / "optimizer-config.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -292,24 +297,28 @@ def optimize(project: Path,
     output_config_manager = container.output_config_manager
     lean_config["algorithm-id"] = str(output_config_manager.get_optimization_id(output))
 
-    run_options = lean_runner.get_basic_docker_config(lean_config, algorithm_file, output, None, release, should_detach,
-                                                      engine_image, paths_to_mount)
+    if native:
+        native.optimize(lean_config, algorithm_file, output, release, config, estimate)
+        success = True
+    else:
+        run_options = lean_runner.get_basic_docker_config(lean_config, algorithm_file, output, None, release, should_detach,
+                                                          engine_image, paths_to_mount)
 
-    run_options["working_dir"] = "/Lean/Optimizer.Launcher/bin/Debug"
-    run_options["commands"].append(f"dotnet QuantConnect.Optimizer.Launcher.dll{' --estimate' if estimate else ''}")
-    run_options["mounts"].append(
-        Mount(target="/Lean/Optimizer.Launcher/bin/Debug/config.json",
-              source=str(config_path),
-              type="bind",
-              read_only=True)
-    )
+        run_options["working_dir"] = "/Lean/Optimizer.Launcher/bin/Debug"
+        run_options["commands"].append(f"dotnet QuantConnect.Optimizer.Launcher.dll{' --estimate' if estimate else ''}")
+        run_options["mounts"].append(
+            Mount(target="/Lean/Optimizer.Launcher/bin/Debug/config.json",
+                  source=str(config_path),
+                  type="bind",
+                  read_only=True)
+        )
 
-    # Add known additional run options from the extra docker config
-    LeanRunner.parse_extra_docker_config(run_options, loads(extra_docker_config))
+        # Add known additional run options from the extra docker config
+        LeanRunner.parse_extra_docker_config(run_options, loads(extra_docker_config))
 
-    project_manager.copy_code(algorithm_file.parent, output / "code")
+        project_manager.copy_code(algorithm_file.parent, output / "code")
 
-    success = container.docker_manager.run_image(engine_image, **run_options)
+        success = container.docker_manager.run_image(engine_image, **run_options)
 
     cli_root_dir = container.lean_config_manager.get_cli_root_directory()
     relative_project_dir = project.relative_to(cli_root_dir)
@@ -340,6 +349,8 @@ def optimize(project: Path,
         else:
             groups = findall(r"ParameterSet: \(([^)]+)\) backtestId '([^']+)'", optimizer_logs)
 
+            if "Result was not reached" in optimizer_logs:
+                raise RuntimeError("No optimization result. Check the target, constraints and backtest logs.")
             if len(groups) > 0:
                 optimal_parameters, optimal_id = groups[0]
 

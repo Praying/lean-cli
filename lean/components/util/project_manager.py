@@ -163,6 +163,12 @@ class ProjectManager:
         else:
             self._generate_vscode_csharp_config(project_dir)
 
+            root = self._cli_config_manager.lean_root.get_value()
+            if root:
+                self._generate_csproj(project_dir, NEW_CSHARP_PROJECT_DOTNET_FRAMEWORK)
+                self.generate_rider_config(project_dir)
+                return
+
             from docker.errors import ImageNotFound
             image = self._cli_config_manager.get_engine_image()
             try:
@@ -528,7 +534,7 @@ class ProjectManager:
         :param project_dir: the path of the new project
         """
         self._generate_file(project_dir / f"{project_dir.name}.csproj",
-                            self.get_csproj_file_default_content(framework_version))
+                            self.get_csproj_file_default_content(framework_version, self._cli_config_manager.lean_root.get_value()))
 
     def generate_rider_config(self, project_dir: Path) -> bool:
         """Generates C# debugging configuration for Rider.
@@ -727,7 +733,16 @@ class ProjectManager:
         return directories
 
     @staticmethod
-    def get_csproj_file_default_content(framework_version: str) -> str:
+    def get_csproj_file_default_content(framework_version: str, root: Optional[str] = None) -> str:
+        from xml.sax.saxutils import quoteattr
+        if root:
+            targets = quoteattr(str(Path(root) / "Local/Algorithm.targets"))
+            references = f'<Import Project={targets} Condition="\'$(CustomAfterMicrosoftCommonTargets)\' == \'\'" />'
+        else:
+            references = """<ItemGroup>
+        <PackageReference Include="QuantConnect.Lean" Version="2.5.*"/>
+        <PackageReference Include="QuantConnect.DataSource.Libraries" Version="2.5.*"/>
+    </ItemGroup>"""
         return """
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
@@ -739,12 +754,9 @@ class ProjectManager:
         <DefaultItemExcludes>$(DefaultItemExcludes);backtests/*/code/**;live/*/code/**;optimizations/*/code/**</DefaultItemExcludes>
         <NoWarn>CS0618</NoWarn>
     </PropertyGroup>
-    <ItemGroup>
-        <PackageReference Include="QuantConnect.Lean" Version="2.5.*"/>
-        <PackageReference Include="QuantConnect.DataSource.Libraries" Version="2.5.*"/>
-    </ItemGroup>
+    {REFERENCES}
 </Project>
-        """.replace('{TARGET_FRAMEWORK}', framework_version)
+        """.replace('{TARGET_FRAMEWORK}', framework_version).replace('{REFERENCES}', references)
 
     @staticmethod
     def get_csproj_file_path(project_dir: Path) -> Path:

@@ -18,6 +18,7 @@ from lean.click import LeanCommand, PathParameter, CaseInsensitiveChoice
 from lean.components.docker.lean_runner import LeanRunner
 from lean.constants import DEFAULT_RESEARCH_IMAGE, LEAN_ROOT_PATH
 from lean.container import container
+from lean.components.native_runner import NativeRunner
 from lean.models.cli import cli_data_downloaders
 from lean.components.util.name_extraction import convert_to_class_name
 from lean.components.util.json_modules_handler import non_interactive_config_build_for_name
@@ -34,7 +35,7 @@ def _check_docker_output(chunk: str, port: int) -> None:
         open(f"http://localhost:{port}/")
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=False, dir_okay=True))
 @option("--port", type=int, default=8888, help="The port to run Jupyter Lab on (defaults to 8888)")
 @option("--data-provider-historical",
@@ -79,9 +80,9 @@ def research(project: Path,
              extra_docker_config: Optional[str],
              no_update: bool,
              **kwargs) -> None:
-    """Run a Jupyter Lab environment locally using Docker.
+    """Run a Jupyter Lab environment locally with native binaries or Docker.
 
-    By default the official LEAN research image is used.
+    With lean-root configured, run native Jupyter unless --image is supplied.
     You can override this using the --image option.
     Alternatively you can set the default research image using `lean config set research-image <image>`.
     """
@@ -113,7 +114,9 @@ def research(project: Path,
     lean_config["composer-dll-directory"] = LEAN_ROOT_PATH
     lean_config["research-object-store-name"] = algorithm_name
 
-    research_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent, False)
+    native = NativeRunner.resolve(container, image, detach, update, loads(extra_docker_config))
+    if not native:
+        research_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent, False)
 
     paths_to_mount = None
 
@@ -129,6 +132,9 @@ def research(project: Path,
     # Set extra config
     for key, value in extra_config:
         lean_config[key] = value
+
+    if native:
+        return native.research(lean_config, algorithm_file, port, no_open)
 
     run_options = lean_runner.get_basic_docker_config(lean_config,
                                                       algorithm_file,
@@ -147,27 +153,23 @@ def research(project: Path,
         read_only=False
     ))
 
-    # Mount the config in the notebooks directory as well
-    local_config_path = next(m["Source"] for m in run_options["mounts"] if m["Target"].endswith("config.json"))
-    run_options["mounts"].append(Mount(target=f"{LEAN_ROOT_PATH}/Notebooks/config.json",
-                                       source=str(local_config_path),
-                                       type="bind",
-                                       read_only=True))
+    # Legacy images read engine settings from the notebook directory.
+    if not research_image.local_runtime:
+        local_config_path = next(m["Source"] for m in run_options["mounts"] if m["Target"].endswith("config.json"))
+        run_options["mounts"].append(Mount(target=f"{LEAN_ROOT_PATH}/Notebooks/config.json",
+                                           source=str(local_config_path),
+                                           type="bind",
+                                           read_only=True))
 
     # Jupyter Lab runs on port 8888, we expose it to the local port specified by the user
-    run_options["ports"]["8888"] = str(port)
+    run_options["ports"]["8888"] = ("127.0.0.1", port)
 
     # Open the browser as soon as Jupyter Lab has started
-    if detach or not no_open:
+    if not no_open:
         run_options["on_output"] = lambda chunk: _check_docker_output(chunk, port)
 
     # Make Ctrl+C stop Jupyter Lab immediately
     run_options["stop_signal"] = "SIGKILL"
-
-    # Allow notebooks to be embedded in iframes
-    run_options["commands"].append("mkdir -p ~/.jupyter")
-    run_options["commands"].append(
-        'echo "c.ServerApp.disable_check_xsrf = True\nc.ServerApp.tornado_settings = {\'headers\': {\'Content-Security-Policy\': \'frame-ancestors self *\'}}" > ~/.jupyter/jupyter_server_config.py')
 
     # Hide headers in notebooks
     run_options["commands"].append("mkdir -p ~/.ipython/profile_default/static/custom")

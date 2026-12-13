@@ -11,7 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from datetime import datetime
-from json import dump
+from json import dump, loads
+from pathlib import Path
 
 from docker.types import Mount
 from typing import Any, Dict, List, Optional
@@ -28,6 +29,16 @@ from lean.models.cli import cli_data_downloaders
 
 # Local reads do not need a downloader.
 _downloaders = [provider for provider in cli_data_downloaders if provider.get_name() != "Local"]
+
+# Match CLI display names to the case-sensitive sibling fork directories.
+_local_brokerages = {
+    "Binance": "Binance",
+    "Bybit": "ByBit",
+    "Coinbase Advanced Trade": "Coinbase",
+    "dYdX": "dYdX",
+    "Kraken": "Kraken",
+    "Oanda": "OANDA",
+}
 
 
 def _get_historical_data_provider() -> str:
@@ -188,7 +199,19 @@ def download(data_provider_historical: Optional[str],
                                     if data_downloader.get_name() == data_provider_historical)
 
     data_provider_config_json = None
-    if data_downloader_provider.specifications_url is not None:
+    root = container.cli_config_manager.lean_root.get_value()
+    fork = _local_brokerages.get(data_provider_historical)
+    if root and fork:
+        spec = Path(root).parent / f"Lean.Brokerages.{fork}" / f"{fork.lower()}.json"
+        if spec.is_file():
+            data_provider_config_json = loads(spec.read_text(encoding="utf-8-sig"))
+
+    if data_provider_config_json is None and data_provider_historical == "Binance":
+        # A Docker-only installation may not have the source tree.
+        data_provider_config_json = {"module-specification": {"download": {
+            "data-types": ["Trade"], "resolutions": ["Minute", "Hour", "Daily"],
+            "security-types": ["Crypto", "CryptoFuture"], "markets": ["Binance", "BinanceUS"]}}}
+    elif data_provider_config_json is None and data_downloader_provider.specifications_url is not None:
         data_provider_config_json = container.http_client.get(data_downloader_provider.specifications_url).json()
 
     data_provider_support_security_types = _get_download_specification_from_config(data_provider_config_json,

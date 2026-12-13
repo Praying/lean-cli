@@ -86,7 +86,6 @@ class LeanRunner:
         :param extra_docker_config: additional docker configurations
         :param paths_to_mount: additional paths to mount to the container
         """
-        self._logger.debug(f'LeanRunner().run_lean: lean_config: {lean_config}')
         project_dir = algorithm_file.parent
 
         # The dict containing all options passed to `docker run`
@@ -147,8 +146,13 @@ class LeanRunner:
         success = self._docker_manager.run_image(image, **run_options)
 
         cli_root_dir = self._lean_config_manager.get_cli_root_directory()
-        relative_project_dir = project_dir.relative_to(cli_root_dir)
-        relative_output_dir = output_dir.relative_to(cli_root_dir)
+
+        # External projects and --output paths are valid mounts. Logging must not fail the run.
+        def display_path(path: Path) -> Path:
+            return path.relative_to(cli_root_dir) if path.is_relative_to(cli_root_dir) else path
+
+        relative_project_dir = display_path(project_dir)
+        relative_output_dir = display_path(output_dir)
 
         if debugging_method == DebuggingMethod.LocalPlatform:
             # set the container port mapped with host in config for later retrieval
@@ -222,7 +226,17 @@ class LeanRunner:
         lean_config = self._replace_localhost_with_docker_host(lean_config)
 
         # Set up language-specific run options
-        self.setup_language_specific_run_options(run_options, project_dir, algorithm_file, release, image)
+        if algorithm_file.suffix == ".cs" and image.local_runtime:
+            # The slim runtime has no SDK. Compile on the host; /LeanCLI is the project mount.
+            from lean.components.native_runner import NativeRunner
+            from lean.container import container
+            runtime = NativeRunner.resolve(container, None)
+            if not runtime:
+                raise ValueError("Set lean-root to compile C# for the local runtime image")
+            dll = runtime.compile_csharp(project_dir, release)
+            lean_config["algorithm-location"] = f"/LeanCLI/{dll.relative_to(project_dir)}"
+        else:
+            self.setup_language_specific_run_options(run_options, project_dir, algorithm_file, release, image)
 
         self._mount_lean_config_and_finalize(run_options, lean_config, output_dir)
 

@@ -86,20 +86,21 @@ def init(language: Optional[str]) -> None:
         logger.info("This command will create a Lean configuration file and data directory in the current directory")
         confirm("The current directory is not empty, continue?", default=False, abort=True)
 
-    # Download the Lean repository
-    tmp_directory = container.temp_manager.create_temporary_directory()
-    _download_repository(tmp_directory / "master.zip")
+    root = container.cli_config_manager.lean_root.get_value()
+    if root:
+        source = Path(root)
+    else:
+        tmp_directory = container.temp_manager.create_temporary_directory()
+        _download_repository(tmp_directory / "master.zip")
+        with ZipFile(tmp_directory / "master.zip") as zip_file:
+            zip_file.extractall(tmp_directory / "master")
+        source = tmp_directory / "master" / "Lean-master"
 
-    # Extract the downloaded repository
-    with ZipFile(tmp_directory / "master.zip") as zip_file:
-        zip_file.extractall(tmp_directory / "master")
-
-    # Copy the data directory
-    copytree(tmp_directory / "master" / "Lean-master" / "Data", data_dir)
+    copytree(source / "Data", data_dir)
 
     # Create the config file
     lean_config_manager = container.lean_config_manager
-    config = (tmp_directory / "master" / "Lean-master" / "Launcher" / "config.json").read_text(encoding="utf-8")
+    config = (source / "Launcher" / "config.json").read_text(encoding="utf-8")
     config = lean_config_manager.clean_lean_config(config)
     lean_config_manager.store_known_lean_config_path(lean_config_path)
 
