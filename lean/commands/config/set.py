@@ -27,6 +27,12 @@ def set(key: str, value: str) -> None:
     cli_config_manager = container.cli_config_manager
 
     option = cli_config_manager.get_option_by_key(key)
+    if key == "lean-root":
+        from pathlib import Path
+        root = Path(value).expanduser().resolve()
+        if not (root / "Launcher" / "config.json").is_file():
+            raise ValueError("lean-root must point to a Lean source checkout")
+        value = str(root)
     option.set_value(value)
 
     logger = container.logger

@@ -161,7 +161,7 @@ def generate(start: datetime,
     Example which generates daily data for 100 crypto symbols since 2015-01-01:
     $ lean data generate --start=20150101 --symbol-count=100 --security-type=Crypto --resolution=Daily
 
-    By default the official LEAN engine image is used.
+    By default the local LEAN runtime image is used.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
     """

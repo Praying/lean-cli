@@ -43,7 +43,7 @@ def test_research_runs_research_container() -> None:
     assert args[0] == RESEARCH_IMAGE
 
 
-def test_research_mounts_lean_config_to_notebooks_directory_as_well() -> None:
+def test_research_does_not_shadow_project_config() -> None:
     create_fake_lean_cli_directory()
 
     docker_manager = mock.MagicMock()
@@ -57,7 +57,7 @@ def test_research_mounts_lean_config_to_notebooks_directory_as_well() -> None:
     args, kwargs = docker_manager.run_image.call_args
 
     lean_config = next(m["Source"] for m in kwargs["mounts"] if m["Target"] == f"{LEAN_ROOT_PATH}/config.json")
-    assert any(m["Source"] == lean_config and m["Target"] == f"{LEAN_ROOT_PATH}/Notebooks/config.json" for m in
+    assert not any(m["Source"] == lean_config and m["Target"] == f"{LEAN_ROOT_PATH}/Notebooks/config.json" for m in
                kwargs["mounts"])
 
 
@@ -76,7 +76,7 @@ def test_research_excludes_legacy_credentials_from_mounted_config() -> None:
     docker_manager.run_image.assert_called_once()
     args, kwargs = docker_manager.run_image.call_args
 
-    mount = [m for m in kwargs["mounts"] if m["Target"] == f"{LEAN_ROOT_PATH}/Notebooks/config.json"][0]
+    mount = [m for m in kwargs["mounts"] if m["Target"] == f"{LEAN_ROOT_PATH}/config.json"][0]
 
     with open(mount["Source"]) as file:
         config = json.load(file)
@@ -130,7 +130,7 @@ def test_research_exposes_8888_when_no_port_given() -> None:
     docker_manager.run_image.assert_called_once()
     args, kwargs = docker_manager.run_image.call_args
 
-    assert kwargs["ports"] == {"8888": "8888"}
+    assert kwargs["ports"] == {"8888": ("127.0.0.1", 8888)}
 
 
 def test_research_exposes_custom_port_when_given() -> None:
@@ -146,7 +146,7 @@ def test_research_exposes_custom_port_when_given() -> None:
     docker_manager.run_image.assert_called_once()
     args, kwargs = docker_manager.run_image.call_args
 
-    assert kwargs["ports"] == {"8888": "1234"}
+    assert kwargs["ports"] == {"8888": ("127.0.0.1", 1234)}
 
 
 @mock.patch("webbrowser.open")
@@ -185,11 +185,11 @@ def test_research_forces_update_when_update_option_given() -> None:
     docker_manager = mock.MagicMock()
     container.initialize(docker_manager)
 
-    result = CliRunner().invoke(lean, ["research", "Python Project", "--update"])
+    result = CliRunner().invoke(lean, ["research", "Python Project", "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    docker_manager.pull_image.assert_called_once_with(RESEARCH_IMAGE)
+    docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     docker_manager.run_image.assert_called_once()
 
 
@@ -297,7 +297,7 @@ def test_research_mounts_project_directory_to_leancli_and_notebooks() -> None:
     </ItemGroup>
 </Project>""")
 
-    result = CliRunner().invoke(lean, ["research", "CSharp Project"])
+    result = CliRunner().invoke(lean, ["research", "CSharp Project", "--image", "example/sdk:latest"])
 
     assert result.exit_code == 0
 

@@ -4,13 +4,17 @@ This fork runs LEAN on your machine. No QuantConnect account, organization, API 
 
 ## Installation
 
-Use Python 3.9+ and install this checkout rather than the upstream PyPI release:
+Use the Linux .NET 10 SDK and uv. Keep `Lean`, `lean-cli` and the six brokerage forks (`Lean.Brokerages.Binance`, `Lean.Brokerages.ByBit`, `Lean.Brokerages.Coinbase`, `Lean.Brokerages.dYdX`, `Lean.Brokerages.Kraken`, `Lean.Brokerages.OANDA`) side by side on `dev`. From this CLI checkout:
 
 ```sh
-python -m pip install -e .
+uv tool install --python 3.12 -e .
+../Lean/Local/build.sh
+lean config set lean-root "$(realpath ../Lean)"
 ```
 
-Install [Docker](https://docs.docker.com/get-docker/) for engine commands. `lean init` downloads sample data and launcher settings from the public [LEAN repository](https://github.com/QuantConnect/Lean). No login is needed. Image pulls, package installation, and third-party data requests may also use the network.
+With `lean-root` set, `lean init` copies `Data` and `Launcher/config.json` from that checkout. Backtest, live deploy, optimization, reports and Python research run on the host, without Docker. Use trusted projects only: native algorithms execute as your user. The engine Python environment is `Lean/Local/.venv`, separate from the CLI. Install any extra strategy packages there. PDF reports use WeasyPrint and need Pango and fonts.
+
+For Docker, use `lean build` to build both images and select them explicitly with `--image lean-local:dev` or `--image lean-local-research:dev`. These tags are never pulled. The slim images share layers and omit the SDK; C# compilation uses the host SDK. `--detach` requires Docker. Without `lean-root`, initialization retains the public GitHub sample download and engine commands default to Docker. See `Lean/Local/README.md` for offline examples and limitations.
 
 ## Usage
 
@@ -31,7 +35,7 @@ lean live deploy "My Project" --brokerage "Paper Trading" --data-provider-live "
 
 This feed does not supply market prices. Use your own custom data or select a third-party feed for live quotes. Deployment state comes from the project's local `live/` directory. `lean project-delete` deletes a local project directory, not a remote project.
 
-Provider options are bundled with the CLI. For third-party brokerages and data providers, use `--image` to select a compatible LEAN image with the required plugins already installed. The CLI does not install QuantConnect marketplace modules or obtain OAuth tokens through QuantConnect. Provider credentials and any independent plugin requirements still apply. Use `--no-update` with an existing image to skip image updates where supported.
+Provider options are bundled with the CLI. The native build and both local images include Binance, Bybit, Coinbase Advanced Trade, dYdX, Kraken and Oanda. `lean data download` uses Docker and prefers the matching local fork’s download specification when `lean-root` is set. For other providers, use `--image` to select a compatible LEAN image with the required plugins already installed. The CLI does not install QuantConnect marketplace modules or obtain OAuth tokens through QuantConnect. Provider credentials and any independent plugin requirements still apply. Use `--no-update` with an existing image to skip image updates where supported.
 
 Local encryption stores a random salt in the project's `config.json`; keep this file with your encrypted sources and retain the key separately. To decrypt a legacy project, keep the original workspace organization ID in `lean.json` for local key derivation. It is not sent to a server.
 
@@ -42,9 +46,10 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 <!-- configuration table start -->
 | Key | Description |
 | --- | --- |
+| `lean-root` | Absolute path to a built local Lean checkout. Use --image for Docker. |
 | `default-language` | The default language used when creating new projects (allowed values: python, csharp). |
-| `engine-image` | The Docker image used when running the LEAN engine (quantconnect/lean:latest if not set). |
-| `research-image` | The Docker image used when running the research environment (quantconnect/research:latest if not set). |
+| `engine-image` | The Docker image used when running the LEAN engine (lean-local:dev if not set). |
+| `research-image` | The Docker image used when running the research environment (lean-local-research:dev if not set). |
 <!-- configuration table end -->
 
 ## Commands
@@ -92,12 +97,12 @@ The following CLI configurations are available. Use the [`lean config list`](#le
 
 ### `lean backtest`
 
-Backtest a project locally using Docker.
+Backtest a project locally with native binaries or Docker.
 
 ```
 Usage: lean backtest [OPTIONS] PROJECT
 
-  Backtest a project locally using Docker.
+  Backtest a project locally with native binaries or Docker.
 
   If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
   If PROJECT is a file, the algorithm in the specified file will be executed.
@@ -105,8 +110,9 @@ Usage: lean backtest [OPTIONS] PROJECT
   Go to the following url to learn how to debug backtests locally using the Lean CLI:
   https://www.lean.io/docs/v2/lean-cli/backtesting/debugging
 
-  By default the official LEAN engine image is used. You can override this using the --image option. Alternatively you
-  can set the default engine image for all commands using `lean config set engine-image <image>`.
+  With lean-root configured, run native binaries unless --image is supplied. You can override this using the --image
+  option. Alternatively you can set the default engine image for all commands using `lean config set engine-image
+  <image>`.
 
 Options:
   --output DIRECTORY              Directory to store results in (defaults to PROJECT/backtests/TIMESTAMP)
@@ -205,7 +211,7 @@ Options:
                                   Whether the real or the demo eToro account should be used; the key pair must be
                                   created for that account
   --release                       Compile C# projects in release configuration instead of debug
-  --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                    The LEAN engine image to use (defaults to lean-local:dev)
   --python-venv TEXT              The path of the python virtual environment to be used
   --update                        Pull the LEAN engine image before running the backtest
   --backtest-name TEXT            Backtest name
@@ -223,31 +229,18 @@ _See code: [lean/commands/backtest.py](lean/commands/backtest.py)_
 
 ### `lean build`
 
-Build Docker images of your own version of LEAN.
+Build the configured Lean checkout and local brokerage plugins.
 
 ```
 Usage: lean build [OPTIONS] [ROOT]
 
-  Build Docker images of your own version of LEAN.
+  Build the configured Lean checkout and local brokerage plugins.
 
-  ROOT must point to a directory containing the LEAN repository:
-  https://github.com/QuantConnect/Lean
-
-  When ROOT is not given, the current directory is used as root directory.
-
-  This command performs the following actions:
-  1. The lean-cli/foundation:latest image is built from Lean/DockerfileLeanFoundation(ARM).
-  2. LEAN is compiled in a Docker container using the lean-cli/foundation:latest image.
-  3. The lean-cli/engine:latest image is built from Lean/Dockerfile using lean-cli/foundation:latest as base image.
-  4. The lean-cli/research:latest image is built from Lean/DockerfileJupyter using lean-cli/engine:latest as base image.
-  5. The default engine image is set to lean-cli/engine:latest.
-  6. The default research image is set to lean-cli/research:latest.
-
-  When the foundation Dockerfile is the same as the official foundation Dockerfile, quantconnect/lean:foundation is used
-  instead of building a custom foundation image.
+  ROOT can be the checkout or its parent. If omitted, use lean-root or the current directory. Older checkouts without
+  Local/build.sh use their own foundation Dockerfile.
 
 Options:
-  --tag TEXT  The tag to apply to custom images (defaults to latest)
+  --tag TEXT  Image tag (dev for a local checkout)
   --verbose   Enable debug logging
   --help      Show this message and exit.
 ```
@@ -458,7 +451,7 @@ Options:
   --start TEXT                    Specify the start date for the historical data request in the format yyyyMMdd.
   --end TEXT                      Specify the end date for the historical data request in the format yyyyMMdd. (defaults
                                   to today)
-  --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                    The LEAN engine image to use (defaults to lean-local:dev)
   --update                        Pull the LEAN engine image before running the Downloader Data Provider
   --no-update                     Use the local LEAN engine image instead of pulling the latest version
   --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
@@ -499,8 +492,8 @@ Usage: lean data generate [OPTIONS]
   Example which generates daily data for 100 crypto symbols since 2015-01-01:
   $ lean data generate --start=20150101 --symbol-count=100 --security-type=Crypto --resolution=Daily
 
-  By default the official LEAN engine image is used. You can override this using the --image option. Alternatively you
-  can set the default engine image for all commands using `lean config set engine-image <image>`.
+  By default the local LEAN runtime image is used. You can override this using the --image option. Alternatively you can
+  set the default engine image for all commands using `lean config set engine-image <image>`.
 
 Options:
   --start [yyyyMMdd]              Start date for the data to generate in yyyyMMdd format  [required]
@@ -540,7 +533,7 @@ Options:
                                   The volatility model period span (defaults to Daily)
   --chain-symbol-count INTEGER RANGE
                                   The size of the option chain (defaults to 10)  [x>=0]
-  --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                    The LEAN engine image to use (defaults to lean-local:dev)
   --update                        Pull the LEAN engine image before running the generator
   --lean-config FILE              The Lean configuration file that should be used (defaults to the nearest lean.json)
   --verbose                       Enable debug logging
@@ -709,7 +702,7 @@ Commands:
   add-security  Represents a command to add a security to the algorithm.
   cancel-order  Represents a command to cancel a specific order by id.
   command       Send a command to a local running live trading project.
-  deploy        Start live trading a project locally using Docker.
+  deploy        Start live trading a project locally with native binaries or Docker.
   liquidate     Liquidate the given symbol from the latest deployment of the given project.
   stop          Stop an already running local live trading project.
   submit-order  Represents a command to submit an order to the algorithm.
@@ -781,12 +774,12 @@ _See code: [lean/commands/live/command.py](lean/commands/live/command.py)_
 
 ### `lean live deploy`
 
-Start live trading a project locally using Docker.
+Start live trading a project locally with native binaries or Docker.
 
 ```
 Usage: lean live deploy [OPTIONS] PROJECT
 
-  Start live trading a project locally using Docker.
+  Start live trading a project locally with native binaries or Docker.
 
   If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
   If PROJECT is a file, the algorithm in the specified file will be executed.
@@ -801,9 +794,9 @@ Usage: lean live deploy [OPTIONS] PROJECT
   also be given. The Lean config is used as fallback when a brokerage/live data provider-specific option hasn't been
   passed in. If a required option is not given and cannot be found in the Lean config the command aborts.
 
-  Brokerage and feed plugins must already be installed in the image. By default the official LEAN engine image is used.
-  You can override this using the --image option. Alternatively you can set the default engine image for all commands
-  using `lean config set engine-image <image>`.
+  Brokerage and feed plugins must already be installed in the image. With lean-root configured, run native binaries
+  unless --image is supplied. You can override this using the --image option. Alternatively you can set the default
+  engine image for all commands using `lean config set engine-image <image>`.
 
 Options:
   --environment TEXT              The environment to use
@@ -970,7 +963,7 @@ Options:
   --alpha-vantage-price-plan [Free|Plan30|Plan75|Plan150|Plan300|Plan600|Plan1200]
                                   Your Alpha Vantage Premium API Key plan
   --release                       Compile C# projects in release configuration instead of debug
-  --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                    The LEAN engine image to use (defaults to lean-local:dev)
   --python-venv TEXT              The path of the python virtual environment to be used
   --live-cash-balance TEXT        A comma-separated list of currency:amount pairs of initial cash balance
   --live-holdings TEXT            A comma-separated list of symbol:symbolId:quantity:averagePrice of initial portfolio
@@ -1190,12 +1183,12 @@ _See code: [lean/commands/object_store/set.py](lean/commands/object_store/set.py
 
 ### `lean optimize`
 
-Optimize a project's parameters locally using Docker.
+Optimize a project's parameters locally with native binaries or Docker.
 
 ```
 Usage: lean optimize [OPTIONS] PROJECT
 
-  Optimize a project's parameters locally using Docker.
+  Optimize a project's parameters locally with native binaries or Docker.
 
   If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
   If PROJECT is a file, the algorithm in the specified file will be executed.
@@ -1221,8 +1214,9 @@ Usage: lean optimize [OPTIONS] PROJECT
   If --estimate is given, the optimization will not be executed.
   The runtime estimate for the optimization will be calculated and outputted.
 
-  By default the official LEAN engine image is used. You can override this using the --image option. Alternatively you
-  can set the default engine image for all commands using `lean config set engine-image <image>`.
+  With lean-root configured, run native binaries unless --image is supplied. You can override this using the --image
+  option. Alternatively you can set the default engine image for all commands using `lean config set engine-image
+  <image>`.
 
 Options:
   --output DIRECTORY              Directory to store results in (defaults to PROJECT/optimizations/TIMESTAMP)
@@ -1238,7 +1232,7 @@ Options:
   --data-provider-historical [Interactive Brokers|Oanda|Bitfinex|Coinbase Advanced Trade|Binance|Kraken|IQFeed|Polygon|FactSet|AlphaVantage|CoinApi|ThetaData|Local|Quant Bridge|Bybit|Alpaca|Eze|dYdX|Databento|Webull|Public|eToro]
                                   Update the Lean configuration file to retrieve data from the given historical provider
   --release                       Compile C# projects in release configuration instead of debug
-  --image TEXT                    The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                    The LEAN engine image to use (defaults to lean-local:dev)
   --update                        Pull the LEAN engine image before running the optimizer
   --estimate                      Estimate optimization runtime without running it
   --max-concurrent-backtests INTEGER RANGE
@@ -1388,7 +1382,7 @@ Usage: lean report [OPTIONS]
 
   Generate a report of a backtest.
 
-  This runs the LEAN Report Creator in Docker to generate a polished, professional-grade report of a backtest.
+  This runs the LEAN Report Creator locally to generate a polished, professional-grade report of a backtest.
 
   If --backtest-results is not given, a report is generated for the most recent local backtest.
 
@@ -1398,8 +1392,9 @@ Usage: lean report [OPTIONS]
   default <project>/backtests/<timestamp>), the default name is the name of the project directory and the default
   description is the description stored in the project's config.json file.
 
-  By default the official LEAN engine image is used. You can override this using the --image option. Alternatively you
-  can set the default engine image for all commands using `lean config set engine-image <image>`.
+  With lean-root configured, run native binaries unless --image is supplied. You can override this using the --image
+  option. Alternatively you can set the default engine image for all commands using `lean config set engine-image
+  <image>`.
 
 Options:
   --backtest-results FILE      Path to the JSON file containing the backtest results
@@ -1413,7 +1408,7 @@ Options:
   --strategy-description TEXT  Description of the strategy, will appear under the 'Strategy Description' section
   --overwrite                  Overwrite --report-destination, and its PDF version with --pdf, if they already contain a
                                file
-  --image TEXT                 The LEAN engine image to use (defaults to quantconnect/lean:latest)
+  --image TEXT                 The LEAN engine image to use (defaults to lean-local:dev)
   --update                     Pull the LEAN engine image before running the report creator
   --pdf                        Create a PDF version along with the HTML version of the report
   --lean-config FILE           The Lean configuration file that should be used (defaults to the nearest lean.json)
@@ -1425,15 +1420,15 @@ _See code: [lean/commands/report.py](lean/commands/report.py)_
 
 ### `lean research`
 
-Run a Jupyter Lab environment locally using Docker.
+Run a Jupyter Lab environment locally with native binaries or Docker.
 
 ```
 Usage: lean research [OPTIONS] PROJECT
 
-  Run a Jupyter Lab environment locally using Docker.
+  Run a Jupyter Lab environment locally with native binaries or Docker.
 
-  By default the official LEAN research image is used. You can override this using the --image option. Alternatively you
-  can set the default research image using `lean config set research-image <image>`.
+  With lean-root configured, run native Jupyter unless --image is supplied. You can override this using the --image
+  option. Alternatively you can set the default research image using `lean config set research-image <image>`.
 
 Options:
   --port INTEGER                  The port to run Jupyter Lab on (defaults to 8888)
@@ -1530,7 +1525,7 @@ Options:
                                   created for that account
   -d, --detach                    Run Jupyter Lab in a detached Docker container and return immediately
   --no-open                       Don't open the Jupyter Lab environment in the browser after starting it
-  --image TEXT                    The LEAN research image to use (defaults to quantconnect/research:latest)
+  --image TEXT                    The LEAN research image to use (defaults to lean-local-research:dev)
   --update                        Pull the LEAN research image before starting the research environment
   --extra-docker-config TEXT      Extra docker configuration as a JSON string. For more information https://docker-
                                   py.readthedocs.io/en/stable/containers.html

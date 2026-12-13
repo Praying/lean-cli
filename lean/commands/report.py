@@ -19,6 +19,7 @@ from click import command, option
 from lean.click import LeanCommand, PathParameter
 from lean.constants import DEFAULT_ENGINE_IMAGE, PROJECT_CONFIG_FILE_NAME
 from lean.container import container
+from lean.components.native_runner import NativeRunner
 from lean.models.errors import MoreInfoError
 from lean.components.util.live_utils import get_latest_result_json_file
 
@@ -52,7 +53,7 @@ def _get_copy_to_output_command(source: str, destination: Path) -> str:
     return f"cp {source} {quote(f'/Output/{destination.name}')}"
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @option("--backtest-results",
               type=PathParameter(exists=True, file_okay=True, dir_okay=False),
               help="Path to the JSON file containing the backtest results")
@@ -112,7 +113,7 @@ def report(backtest_results: Optional[Path],
            pdf: bool) -> None:
     """Generate a report of a backtest.
 
-    This runs the LEAN Report Creator in Docker to generate a polished, professional-grade report of a backtest.
+    This runs the LEAN Report Creator locally to generate a polished, professional-grade report of a backtest.
 
     If --backtest-results is not given, a report is generated for the most recent local backtest.
 
@@ -122,7 +123,7 @@ def report(backtest_results: Optional[Path],
     default <project>/backtests/<timestamp>), the default name is the name of the project directory and the default
     description is the description stored in the project's config.json file.
 
-    By default the official LEAN engine image is used.
+    With lean-root configured, run native binaries unless --image is supplied.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
     """
@@ -213,6 +214,12 @@ def report(backtest_results: Optional[Path],
             }
         }
     }
+
+    native = NativeRunner.resolve(container, image, detach, update)
+    if native:
+        native.report(report_config, backtest_results, live_results, report_destination, css, html, pdf_destination)
+        logger.info(f"Successfully generated report to '{report_destination}'")
+        return
 
     config_path = container.temp_manager.create_temporary_directory() / "config.json"
     with config_path.open("w+", encoding="utf-8") as file:

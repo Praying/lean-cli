@@ -33,6 +33,10 @@ class DockerImage(WrappedBaseModel):
 
         return DockerImage(name=name, tag=tag)
 
+    @property
+    def local_runtime(self) -> bool:
+        return self.name in ("lean-local", "lean-local-research")
+
     def __str__(self) -> str:
         """Returns the full name of the image.
 

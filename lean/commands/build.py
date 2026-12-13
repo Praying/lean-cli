@@ -21,34 +21,6 @@ from lean.container import container
 from lean.models.docker import DockerImage
 from lean.constants import CUSTOM_FOUNDATION, CUSTOM_RESEARCH, CUSTOM_ENGINE
 
-def _normalize_newlines(text: str) -> str:
-    """Normalizes the newlines in a string to use \n (instead of \r or \r\n).
-
-    :param text: the text to normalize the newlines in
-    :return: the text with the newlines normalized
-    """
-    return "\n".join(text.splitlines())
-
-
-def _is_foundation_dockerfile_same_as_cloud(dockerfile: Path) -> bool:
-    """Checks whether a Dockerfile is the same as the Dockerfile used for the quantconnect/lean:foundation image.
-
-    :param dockerfile: the path to the local Dockerfile to check
-    :return: whether the local Dockerfile is the same as the one used for the quantconnect/lean:foundation image
-    """
-    local_dockerfile = dockerfile.read_text(encoding="utf-8").strip()
-
-    try:
-        cloud_url = f"https://raw.githubusercontent.com/QuantConnect/Lean/master/{dockerfile.name}"
-        cloud_dockerfile = container.http_client.get(cloud_url)
-        cloud_dockerfile = cloud_dockerfile.text.strip()
-    except:
-        # We build a new image if for whatever reason we can't check the Dockerfile used for the official image
-        return False
-
-    return _normalize_newlines(local_dockerfile) == _normalize_newlines(cloud_dockerfile)
-
-
 def _compile_csharp(root: Path, csharp_dir: Path, docker_image: DockerImage) -> None:
     """Compiles C# code.
 
@@ -118,30 +90,26 @@ def _build_image(root: Path, dockerfile: Path, base_image: Optional[DockerImage]
 
 
 @command(cls=LeanCommand, requires_docker=True)
-@argument("root", type=PathParameter(exists=True, file_okay=False, dir_okay=True), default=lambda: Path.cwd())
-@option("--tag", type=str, default="latest", help="The tag to apply to custom images (defaults to latest)")
-def build(root: Path, tag: str) -> None:
-    """Build Docker images of your own version of LEAN.
+@argument("root", type=PathParameter(exists=True, file_okay=False, dir_okay=True), required=False)
+@option("--tag", type=str, help="Image tag (dev for a local checkout)")
+def build(root: Optional[Path], tag: Optional[str]) -> None:
+    """Build the configured Lean checkout and local brokerage plugins.
 
-    \b
-    ROOT must point to a directory containing the LEAN repository:
-    https://github.com/QuantConnect/Lean
-
-    When ROOT is not given, the current directory is used as root directory.
-
-    \b
-    This command performs the following actions:
-    1. The lean-cli/foundation:latest image is built from Lean/DockerfileLeanFoundation(ARM).
-    2. LEAN is compiled in a Docker container using the lean-cli/foundation:latest image.
-    3. The lean-cli/engine:latest image is built from Lean/Dockerfile using lean-cli/foundation:latest as base image.
-    4. The lean-cli/research:latest image is built from Lean/DockerfileJupyter using lean-cli/engine:latest as base image.
-    5. The default engine image is set to lean-cli/engine:latest.
-    6. The default research image is set to lean-cli/research:latest.
-
-    When the foundation Dockerfile is the same as the official foundation Dockerfile,
-    quantconnect/lean:foundation is used instead of building a custom foundation image.
+    ROOT can be the checkout or its parent. If omitted, use lean-root or the current directory.
+    Older checkouts without Local/build.sh use their own foundation Dockerfile.
     """
-    lean_dir = root / "Lean"
+    import os
+    import subprocess
+
+    root = root or Path(container.cli_config_manager.lean_root.get_value() or Path.cwd())
+    lean_dir = root if (root / "Local/build.sh").is_file() else root / "Lean"
+    script = lean_dir / "Local/build.sh"
+    if script.is_file():
+        subprocess.run([str(script), "--images"], cwd=lean_dir, check=True,
+                       env={**os.environ, "LEAN_TAG": tag or "dev"})
+        return
+
+    tag = tag or "latest"
     if not lean_dir.is_dir():
         raise RuntimeError(f"Please clone https://github.com/QuantConnect/Lean to '{lean_dir}'")
 
@@ -152,12 +120,8 @@ def build(root: Path, tag: str) -> None:
     else:
         foundation_dockerfile = lean_dir / "DockerfileLeanFoundation"
 
-    if _is_foundation_dockerfile_same_as_cloud(foundation_dockerfile):
-        foundation_image = DockerImage(name="quantconnect/lean", tag="foundation")
-        container.docker_manager.pull_image(foundation_image)
-    else:
-        foundation_image = DockerImage(name=CUSTOM_FOUNDATION, tag=tag)
-        _build_image(root, foundation_dockerfile, None, foundation_image)
+    foundation_image = DockerImage(name=CUSTOM_FOUNDATION, tag=tag)
+    _build_image(root, foundation_dockerfile, None, foundation_image)
 
     _compile_csharp(root, lean_dir, foundation_image)
 

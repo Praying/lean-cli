@@ -195,15 +195,9 @@ class DockerManager:
                     # container is failing
                     last_logs = str(container.logs(tail=10).decode("utf-8"))
                     exit_code = container.attrs["State"]["ExitCode"]
-                    if exit_code == 15:
-                        self._logger.debug(f'Deployment \'{container.name}\' last logs:\n{last_logs}')
-                        raise RuntimeError(f'Deployment \'{container.name}\' is failing, exit code {exit_code}.'
-                                           f' Please validate your subscription is valid, you can check your product'
-                                           f' subscriptions on our website.')
-                    else:
-                        raise RuntimeError(f'Deployment \'{container.name}\' is failing, exit code {exit_code}.'
-                                           f' Please review deployment logs and associated documentation.'
-                                           f' Last logs:\n{last_logs}')
+                    raise RuntimeError(f'Deployment \'{container.name}\' is failing, exit code {exit_code}.'
+                                       f' Please review deployment logs and associated documentation.'
+                                       f' Last logs:\n{last_logs}')
                 sleep(0.5)
             self._logger.info(f'Deployment \'{container.name}\' is stable')
         if detach:

@@ -17,7 +17,9 @@ from click import command, option, argument
 
 from lean.click import LeanCommand, PathParameter, backtest_parameter_option, CaseInsensitiveChoice
 from lean.constants import DEFAULT_ENGINE_IMAGE, LEAN_ROOT_PATH, OUTPUT_DIRECTORY_NAME_FORMAT
-from lean.container import container, Logger
+from lean.container import container
+from lean.components.native_runner import NativeRunner
+from lean.components.util.logger import Logger
 from lean.models.utils import DebuggingMethod
 from lean.models.cli import cli_data_downloaders
 from lean.components.util.json_modules_handler import non_interactive_config_build_for_name
@@ -224,7 +226,7 @@ def _migrate_csharp_csproj(project_dir: Path) -> None:
     csproj_path.write_text(xml_manager.to_string(current_content), encoding="utf-8")
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--output",
               type=PathParameter(exists=False, file_okay=False, dir_okay=True),
@@ -287,7 +289,7 @@ def backtest(project: Path,
              no_update: bool,
              parameter: List[Tuple[str, str]],
              **kwargs) -> None:
-    """Backtest a project locally using Docker.
+    """Backtest a project locally with native binaries or Docker.
 
     \b
     If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
@@ -297,7 +299,7 @@ def backtest(project: Path,
     Go to the following url to learn how to debug backtests locally using the Lean CLI:
     https://www.lean.io/docs/v2/lean-cli/backtesting/debugging
 
-    By default the official LEAN engine image is used.
+    With lean-root configured, run native binaries unless --image is supplied.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
     """
@@ -343,7 +345,9 @@ def backtest(project: Path,
 
     paths_to_mount = None
 
-    engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
+    native = NativeRunner.resolve(container, image, detach, update, loads(extra_docker_config))
+    if not native:
+        engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
 
     if data_provider_historical is not None:
         data_provider = non_interactive_config_build_for_name(lean_config, data_provider_historical,
@@ -375,6 +379,9 @@ def backtest(project: Path,
     if parameter:
         # Override existing parameters if any are provided via --parameter
         lean_config["parameters"] = lean_config_manager.get_parameters(parameter)
+
+    if native:
+        return native.run(lean_config, algorithm_file, output, release, debugging_method)
 
     lean_runner = container.lean_runner
     lean_runner.run_lean(lean_config,

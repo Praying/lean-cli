@@ -18,6 +18,7 @@ from lean.click import LeanCommand, PathParameter, CaseInsensitiveChoice
 from lean.components.util.name_rename import rename_internal_config_to_user_friendly_format
 from lean.constants import DEFAULT_ENGINE_IMAGE, OUTPUT_DIRECTORY_NAME_FORMAT
 from lean.container import container
+from lean.components.native_runner import NativeRunner
 from lean.models.cli import (cli_brokerages, cli_data_queue_handlers, cli_data_downloaders,
                              cli_history_provider)
 from lean.models.errors import MoreInfoError
@@ -50,7 +51,7 @@ def _get_history_provider_name(data_provider_live_names: [str]) -> [str]:
     return history_providers
 
 
-@live.command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, default_command=True, name="deploy")
+@live.command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True, default_command=True, name="deploy")
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--environment",
               type=str,
@@ -128,7 +129,7 @@ def deploy(project: Path,
            extra_docker_config: Optional[str],
            no_update: bool,
            **kwargs) -> None:
-    """Start live trading a project locally using Docker.
+    """Start live trading a project locally with native binaries or Docker.
 
     \b
     If PROJECT is a directory, the algorithm in the main.py or Main.cs file inside it will be executed.
@@ -145,7 +146,7 @@ def deploy(project: Path,
     If a required option is not given and cannot be found in the Lean config the command aborts.
 
     Brokerage and feed plugins must already be installed in the image.
-    By default the official LEAN engine image is used.
+    With lean-root configured, run native binaries unless --image is supplied.
     You can override this using the --image option.
     Alternatively you can set the default engine image for all commands using `lean config set engine-image <image>`.
     """
@@ -237,7 +238,9 @@ def deploy(project: Path,
                                                                  kwargs, logger, interactive=True,
                                                                  environment_name=environment_name))
 
-    engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
+    native = NativeRunner.resolve(container, image, detach, update, loads(extra_docker_config))
+    if not native:
+        engine_image, _ = container.manage_docker_image(image, update, no_update, algorithm_file.parent)
 
     paths_to_mount = {}
     for module in (data_provider_live_instances + [data_downloader_instances, brokerage_instance]
@@ -301,6 +304,9 @@ def deploy(project: Path,
         if "InteractiveBrokersBrokerage" in lean_config["environments"][environment_name]["live-mode-brokerage"] \
                 or any("InteractiveBrokersBrokerage" in dataQueue for dataQueue in lean_config["environments"][environment_name]["data-queue-handler"]):
             raise RuntimeError(f"InteractiveBrokers is currently not supported for ARM hosts")
+
+    if native:
+        return native.run(lean_config, algorithm_file, output, release)
 
     lean_runner = container.lean_runner
     lean_runner.run_lean(lean_config,

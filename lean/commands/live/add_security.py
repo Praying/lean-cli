@@ -19,7 +19,7 @@ from lean.click import LeanCommand, PathParameter
 from lean.commands.live.live import get_result, send_command
 from lean.components.util.click_custom_parameters import DECIMAL
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--ticker", type=str, required=True, help="The ticker of the symbol to add")
 @option("--market", type=str, required=True, help="The market of the symbol to add")

@@ -134,7 +134,11 @@ class Container:
         else:
             engine_image = self.cli_config_manager.get_research_image(image or image_project_config)
 
-        container.update_manager.pull_docker_image_if_necessary(engine_image, update, no_update)
+        if engine_image.local_runtime:
+            if update or not self.docker_manager.image_installed(engine_image):
+                raise RuntimeError(f"Build {engine_image} locally with Local/build.sh --images in the Lean checkout")
+        else:
+            self.update_manager.pull_docker_image_if_necessary(engine_image, update, no_update)
 
         default_image_name = DEFAULT_ENGINE_IMAGE if is_engine_image else DEFAULT_RESEARCH_IMAGE
         if str(engine_image) != default_image_name:

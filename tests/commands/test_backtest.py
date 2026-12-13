@@ -167,16 +167,16 @@ def test_backtest_forces_update_when_update_option_given() -> None:
     # refresh so we assert we are called once
     initialize_container(docker_manager)
 
-    result = CliRunner().invoke(lean, ["backtest", "Python Project", "--update"])
+    result = CliRunner().invoke(lean, ["backtest", "Python Project", "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    docker_manager.pull_image.assert_called_once_with(ENGINE_IMAGE)
+    docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     container.lean_runner.run_lean.assert_called_once_with(mock.ANY,
                                                            "backtesting",
                                                            Path("Python Project/main.py").resolve(),
                                                            mock.ANY,
-                                                           ENGINE_IMAGE,
+                                                           DockerImage.parse("example/runtime:latest"),
                                                            None,
                                                            False,
                                                            False,

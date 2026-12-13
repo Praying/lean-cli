@@ -653,11 +653,11 @@ def test_report_forces_update_when_update_option_given() -> None:
     result = CliRunner().invoke(lean,
                                 ["report",
                                  "--backtest-results", "Python Project/backtests/2020-01-01_00-00-00/1459804915.json",
-                                 "--update"])
+                                 "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    docker_manager.pull_image.assert_called_once_with(ENGINE_IMAGE)
+    docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     docker_manager.run_image.assert_called_once()
 
 

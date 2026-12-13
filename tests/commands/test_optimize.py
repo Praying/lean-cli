@@ -486,11 +486,11 @@ def test_optimize_forces_update_when_update_option_given() -> None:
 
     Storage(str(Path.cwd() / "Python Project" / "config.json")).set("parameters", {"param1": "1"})
 
-    result = CliRunner().invoke(lean, ["optimize", "Python Project", "--update"])
+    result = CliRunner().invoke(lean, ["optimize", "Python Project", "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    docker_manager.pull_image.assert_called_once_with(ENGINE_IMAGE)
+    docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     docker_manager.run_image.assert_called_once()
 
 

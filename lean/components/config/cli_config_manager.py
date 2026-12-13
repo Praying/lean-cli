@@ -45,7 +45,10 @@ class CLIConfigManager:
                                      False,
                                      general_storage)
 
+        self.lean_root = Option("lean-root", "Absolute path to a built local Lean checkout. Use --image for Docker.",
+                                False, general_storage)
         self.all_options = [
+            self.lean_root,
             self.default_language,
             self.engine_image,
             self.research_image,

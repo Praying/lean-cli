@@ -18,7 +18,7 @@ from lean.click import LeanCommand, PathParameter
 from lean.commands.live.live import get_result, send_command
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--order-id",
               type=int,

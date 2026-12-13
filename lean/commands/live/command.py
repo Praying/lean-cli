@@ -18,7 +18,7 @@ from lean.click import LeanCommand, PathParameter
 from lean.commands.live.live import get_result, send_command
 
 
-@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True)
+@command(cls=LeanCommand, requires_lean_config=True, requires_docker=True, supports_native=True)
 @argument("project", type=PathParameter(exists=True, file_okay=True, dir_okay=True))
 @option("--data", type=str, help="The command to send, 'str' representation of a 'dict' e.g. "
                                  "\"{ \\\"target\\\": \\\"BTCUSD\\\", \\\"$type\\\":\\\"MyCommand\\\" }\"")
@@ -27,7 +27,8 @@ def command(project: Path,
     """
     Send a command to a local running live trading project.
     """
-    data = eval(data)
+    from json import loads
+    data = loads(data)
     if "id" not in data:
         from uuid import uuid4
         data["id"] = uuid4().hex

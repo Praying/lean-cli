@@ -163,11 +163,11 @@ def test_data_generate_forces_update_when_update_option_given() -> None:
     docker_manager = mock.Mock()
     initialize_container(docker_manager_to_use=docker_manager)
 
-    result = CliRunner().invoke(lean, ["data", "generate", "--start", "20200101", "--symbol-count", "1", "--update"])
+    result = CliRunner().invoke(lean, ["data", "generate", "--start", "20200101", "--symbol-count", "1", "--image", "example/runtime:latest", "--update"])
 
     assert result.exit_code == 0
 
-    docker_manager.pull_image.assert_called_once_with(ENGINE_IMAGE)
+    docker_manager.pull_image.assert_called_once_with(DockerImage.parse("example/runtime:latest"))
     docker_manager.run_image.assert_called_once()
 
 
